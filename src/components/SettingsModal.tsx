@@ -47,15 +47,66 @@ export type SettingsTab =
   | "environments";
 
 const PROVIDER_DEFS = [
-  { id: "opencode", name: "OpenCode Zen", baseUrl: "https://opencode.ai/zen/v1", placeholder: "oc_sk_..." },
-  { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", placeholder: "gsk_..." },
-  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", placeholder: "sk-or-..." },
-  { id: "gemini", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", placeholder: "AIza..." },
-  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", placeholder: "sk-..." },
-  { id: "ollama", name: "Ollama (Local)", baseUrl: "http://localhost:11434/v1", placeholder: "No key required" },
+  {
+    id: "opencode",
+    name: "OpenCode Zen",
+    description: "Free & fast coding models via OpenCode Zen",
+    baseUrl: "https://opencode.ai/zen/v1",
+    placeholder: "oc_sk_...",
+    authType: "api_key" as const,
+    authLabel: "OpenCode API Key",
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    description: "Ultra-fast Llama & GPT-OSS inference",
+    baseUrl: "https://api.groq.com/openai/v1",
+    placeholder: "gsk_...",
+    authType: "api_key" as const,
+    authLabel: "Groq API Key",
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    description: "Unified gateway to 200+ free & paid models",
+    baseUrl: "https://openrouter.ai/api/v1",
+    placeholder: "sk-or-...",
+    authType: "api_key" as const,
+    authLabel: "OpenRouter API Key",
+  },
+  {
+    id: "gemini",
+    name: "Google Gemini",
+    description: "Gemini Flash & Pro via OpenAI-compat API",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    placeholder: "AIza...",
+    authType: "api_key" as const,
+    authLabel: "Gemini API Key",
+  },
+  {
+    id: "openai",
+    name: "OpenAI",
+    description: "GPT-4o, o3-mini, and GPT-5 family",
+    baseUrl: "https://api.openai.com/v1",
+    placeholder: "sk-...",
+    authType: "api_key" as const,
+    authLabel: "OpenAI API Key",
+  },
+  {
+    id: "ollama",
+    name: "Ollama (Local)",
+    description: "Run open models on your machine",
+    baseUrl: "http://localhost:11434/v1",
+    placeholder: "No key required",
+    authType: "local" as const,
+    authLabel: "Local Server URL",
+  },
 ] as const;
 
+type ProviderDef = (typeof PROVIDER_DEFS)[number];
+
 const STORAGE_PROVIDER_KEYS = "eai_harness_provider_keys_v1";
+const STORAGE_CONNECTED_PROVIDERS = "eai_harness_connected_providers_v1";
 
 interface SettingsModalProps {
   open: boolean;
@@ -193,6 +244,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   });
   const [providerStatus, setProviderStatus] = useState<Record<string, string>>({});
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
+  const [connectedProviders, setConnectedProviders] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_CONNECTED_PROVIDERS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+      const savedKeys = JSON.parse(localStorage.getItem(STORAGE_PROVIDER_KEYS) || "{}");
+      return Object.keys(savedKeys).filter((k) => String(savedKeys[k] ?? "").trim().length > 0);
+    } catch {
+      return [];
+    }
+  });
+  const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [modalProviderId, setModalProviderId] = useState<string | null>(null);
+  const [draftKey, setDraftKey] = useState("");
+  const [draftBaseUrl, setDraftBaseUrl] = useState("");
+  const [draftCustomName, setDraftCustomName] = useState("");
+  const [editingExistingProvider, setEditingExistingProvider] = useState(false);
+
+  const persistConnectedProviders = (next: string[]) => {
+    setConnectedProviders(next);
+    try {
+      localStorage.setItem(STORAGE_CONNECTED_PROVIDERS, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const openAddProviderModal = () => {
+    setModalProviderId(null);
+    setDraftKey("");
+    setDraftBaseUrl("");
+    setDraftCustomName("");
+    setEditingExistingProvider(false);
+    setProviderModalOpen(true);
+  };
+
+  const openEditProviderModal = (prov: ProviderDef) => {
+    setModalProviderId(prov.id);
+    setDraftKey(providerKeys[prov.id] ?? "");
+    setDraftBaseUrl(providerKeys[`${prov.id}__url`] ?? prov.baseUrl);
+    setDraftCustomName(prov.name);
+    setEditingExistingProvider(true);
+    setProviderModalOpen(true);
+  };
+
+  const removeConnectedProvider = (id: string) => {
+    updateProviderKey(id, "");
+    persistConnectedProviders(connectedProviders.filter((x) => x !== id));
+    setProviderStatus((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
 
   const updateProviderKey = (id: string, value: string) => {
     setProviderKeys((prev) => {
@@ -207,14 +314,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (id === "gemini") onUpdateSettings({ geminiApiKey: value });
   };
 
-  const handleLoadProviderModels = async (prov: (typeof PROVIDER_DEFS)[number], onlyFree: boolean) => {
-    const key = (providerKeys[prov.id] ?? "").trim();
+  const saveProviderFromModal = async (andLoadFree: boolean) => {
+    if (!modalProviderId) return;
+    if (modalProviderId === "custom") {
+      const cleanUrl = draftBaseUrl.trim().replace(/\/+$/, "");
+      if (!cleanUrl) return;
+      const newId = uid();
+      onAddModel({
+        id: newId,
+        name: draftCustomName.trim() || cleanUrl.replace(/^https?:\/\//, "").split("/")[0],
+        subtitle: "Custom OpenAI-compat",
+        kind: "open_ai_compat",
+        base_url: cleanUrl,
+        model_id: "default",
+        api_key: draftKey.trim() || undefined,
+        bundled: false,
+        context_length: 32768,
+      });
+      setProviderModalOpen(false);
+      return;
+    }
+
+    const prov = PROVIDER_DEFS.find((p) => p.id === modalProviderId);
+    if (!prov) return;
+
+    const cleanKey = draftKey.trim();
+    if (prov.authType === "api_key" && !cleanKey) return;
+
+    if (prov.authType === "local" && draftBaseUrl.trim()) {
+      updateProviderKey(`${prov.id}__url`, draftBaseUrl.trim().replace(/\/+$/, ""));
+    }
+    if (prov.authType === "api_key") {
+      updateProviderKey(prov.id, cleanKey);
+    }
+
+    if (!connectedProviders.includes(prov.id)) {
+      persistConnectedProviders([...connectedProviders, prov.id]);
+    }
+    setProviderModalOpen(false);
+
+    if (andLoadFree) {
+      await handleLoadProviderModels(prov, true, cleanKey);
+    }
+  };
+
+  const handleLoadProviderModels = async (
+    prov: ProviderDef,
+    onlyFree: boolean,
+    overrideKey?: string
+  ) => {
+    const key = (overrideKey ?? providerKeys[prov.id] ?? "").trim();
+    const effectiveBase =
+      prov.authType === "local" && providerKeys[`${prov.id}__url`]
+        ? providerKeys[`${prov.id}__url`].trim().replace(/\/+$/, "")
+        : prov.baseUrl;
     setLoadingProvider(prov.id);
     setProviderStatus((prev) => ({ ...prev, [prov.id]: "Fetching…" }));
     try {
       const headers: Record<string, string> = {};
       if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await fetch(`${resolveApiBaseUrl(prov.baseUrl)}/models`, { headers });
+      const res = await fetch(`${resolveApiBaseUrl(effectiveBase)}/models`, { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =
@@ -238,14 +397,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       for (const m of finalList) {
         const mid = (m.id ?? "").trim();
-        if (!mid || existing.has(`${prov.baseUrl}::${mid}`)) continue;
+        if (!mid || existing.has(`${effectiveBase}::${mid}`)) continue;
         const newId = uid();
         onAddModel({
           id: newId,
           name: (m.name || mid).trim(),
           subtitle: `${onlyFree && picked.length > 0 ? "Free · " : ""}${prov.name}`,
           kind: "open_ai_compat",
-          base_url: prov.baseUrl,
+          base_url: effectiveBase,
           model_id: mid,
           api_key: key || undefined,
           bundled: false,
@@ -748,67 +907,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {tab === "providers" && (
               <section className="space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-ink-strong">API Providers</h3>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    Save API keys locally in your browser and load available free models in one click.
-                  </p>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink-strong">Connected Providers</h3>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      Add a provider to connect its API key or local server and load models.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAddProviderModal}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg shadow-sm transition hover:opacity-90"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Provider
+                  </button>
                 </div>
-                <div className="space-y-2.5">
-                  {PROVIDER_DEFS.map((prov) => {
-                    const keyVal = providerKeys[prov.id] ?? "";
-                    const status = providerStatus[prov.id];
-                    const hasKey = keyVal.trim().length > 0 || prov.id === "ollama";
-                    return (
-                      <div
-                        key={prov.id}
-                        className="space-y-2 rounded-xl border border-line bg-card/70 p-4"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2 text-sm font-medium text-ink-strong">
-                              <span>{prov.name}</span>
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  hasKey ? "bg-accent" : "bg-line"
-                                }`}
-                              />
+
+                {connectedProviders.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-card/40 px-6 py-10 text-center">
+                    <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-card text-accent">
+                      <KeyRound className="h-4 w-4" />
+                    </div>
+                    <div className="text-sm font-medium text-ink-strong">
+                      No providers connected yet
+                    </div>
+                    <p className="mt-1 max-w-xs text-xs text-ink-muted">
+                      Connect OpenCode Zen, Groq, OpenRouter, Gemini, OpenAI, or Ollama to start using cloud or local models.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={openAddProviderModal}
+                      className="mt-4 flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg transition hover:opacity-90"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Provider
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {PROVIDER_DEFS.filter((p) => connectedProviders.includes(p.id)).map((prov) => {
+                      const status = providerStatus[prov.id];
+                      const effectiveBase =
+                        prov.authType === "local" && providerKeys[`${prov.id}__url`]
+                          ? providerKeys[`${prov.id}__url`]
+                          : prov.baseUrl;
+                      return (
+                        <div
+                          key={prov.id}
+                          className="rounded-xl border border-line bg-card/70 px-4 py-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 text-sm font-medium text-ink-strong">
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+                                <span className="truncate">{prov.name}</span>
+                              </div>
+                              <div className="mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                                {effectiveBase}
+                              </div>
                             </div>
-                            <div className="font-mono text-[10px] text-ink-subtle">{prov.baseUrl}</div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={loadingProvider === prov.id}
+                                onClick={() => void handleLoadProviderModels(prov, true)}
+                                className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
+                              >
+                                {loadingProvider === prov.id ? "Loading…" : "Load Free"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingProvider === prov.id}
+                                onClick={() => void handleLoadProviderModels(prov, false)}
+                                className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
+                              >
+                                Top 12
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditProviderModal(prov)}
+                                className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-muted transition hover:border-accent hover:text-ink-strong"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeConnectedProvider(prov.id)}
+                                className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-hover hover:text-red-500"
+                                title="Remove provider"
+                                aria-label={`Remove ${prov.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={loadingProvider === prov.id || !hasKey}
-                              onClick={() => void handleLoadProviderModels(prov, true)}
-                              className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
-                            >
-                              {loadingProvider === prov.id ? "Loading…" : "Load Free Models"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={loadingProvider === prov.id || !hasKey}
-                              onClick={() => void handleLoadProviderModels(prov, false)}
-                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
-                            >
-                              Load Top 12
-                            </button>
-                          </div>
+                          {status && <p className="mt-1.5 text-[11px] text-ink-muted">{status}</p>}
                         </div>
-                        {prov.id !== "ollama" && (
-                          <input
-                            type="password"
-                            value={keyVal}
-                            onChange={(e) => updateProviderKey(prov.id, e.target.value)}
-                            placeholder={prov.placeholder}
-                            className="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                          />
-                        )}
-                        {status && <p className="text-[11px] text-ink-muted">{status}</p>}
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             )}
 
@@ -1045,6 +1244,224 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {providerModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          onClick={() => setProviderModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {modalProviderId === null ? (
+              <>
+                <div className="mb-4 flex items-start justify-between gap-2">
+                  <div>
+                    <h4 className="text-base font-semibold text-ink-strong">Add Provider</h4>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      Choose a provider to configure its credentials and models.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setProviderModalOpen(false)}
+                    className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                    aria-label="Close"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {PROVIDER_DEFS.map((prov) => {
+                    const alreadyConnected = connectedProviders.includes(prov.id);
+                    return (
+                      <button
+                        key={prov.id}
+                        type="button"
+                        onClick={() => {
+                          setModalProviderId(prov.id);
+                          setDraftKey(providerKeys[prov.id] ?? "");
+                          setDraftBaseUrl(providerKeys[`${prov.id}__url`] ?? prov.baseUrl);
+                          setDraftCustomName(prov.name);
+                          setEditingExistingProvider(false);
+                        }}
+                        className="flex flex-col items-start rounded-xl border border-line bg-canvas/60 p-3 text-left transition hover:border-accent hover:bg-hover"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-sm font-medium text-ink-strong">{prov.name}</span>
+                          <span className="rounded-full bg-card px-2 py-0.5 text-[10px] font-medium text-ink-muted border border-line">
+                            {alreadyConnected
+                              ? "Connected"
+                              : prov.authType === "local"
+                                ? "Local"
+                                : "API key"}
+                          </span>
+                        </div>
+                        <span className="mt-1 text-[11px] leading-snug text-ink-muted">
+                          {prov.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalProviderId("custom");
+                      setDraftKey("");
+                      setDraftBaseUrl("");
+                      setDraftCustomName("");
+                      setEditingExistingProvider(false);
+                    }}
+                    className="flex flex-col items-start rounded-xl border border-dashed border-line bg-canvas/40 p-3 text-left transition hover:border-accent hover:bg-hover sm:col-span-2"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-ink-strong">
+                        Custom OpenAI-Compatible
+                      </span>
+                      <span className="rounded-full border border-line bg-card px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                        Custom
+                      </span>
+                    </div>
+                    <span className="mt-1 text-[11px] text-ink-muted">
+                      Connect vLLM, LM Studio, Together, Fireworks, or any OpenAI-compatible URL.
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : (() => {
+              const selectedDef = PROVIDER_DEFS.find((p) => p.id === modalProviderId);
+              const isCustom = modalProviderId === "custom";
+              const isLocal = selectedDef?.authType === "local";
+              const canSave = isCustom
+                ? draftBaseUrl.trim().length > 0
+                : isLocal
+                  ? true
+                  : draftKey.trim().length > 0;
+
+              return (
+                <>
+                  <div className="mb-4 flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-base font-semibold text-ink-strong">
+                        {editingExistingProvider ? "Edit " : "Connect "}
+                        {isCustom ? "Custom Provider" : selectedDef?.name}
+                      </h4>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {isCustom
+                          ? "Enter your OpenAI-compatible endpoint details."
+                          : selectedDef?.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setProviderModalOpen(false)}
+                      className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                      aria-label="Close"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {isCustom && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-ink-strong">
+                          Provider Name
+                        </label>
+                        <input
+                          type="text"
+                          value={draftCustomName}
+                          onChange={(e) => setDraftCustomName(e.target.value)}
+                          placeholder="e.g. LM Studio"
+                          className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                      </div>
+                    )}
+
+                    {(isLocal || isCustom) && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-ink-strong">
+                          {isLocal ? "Local Server URL" : "Base URL"}
+                        </label>
+                        <input
+                          type="text"
+                          value={draftBaseUrl}
+                          onChange={(e) => setDraftBaseUrl(e.target.value)}
+                          placeholder={isLocal ? "http://localhost:11434/v1" : "https://api.example.com/v1"}
+                          className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                        {isLocal && (
+                          <p className="mt-1 text-[11px] text-ink-muted">
+                            Runs locally — no API key required.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {(!isLocal || isCustom) && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-ink-strong">
+                          {isCustom ? "API Key (optional)" : selectedDef?.authLabel ?? "API Key"}
+                        </label>
+                        <input
+                          type="password"
+                          autoFocus
+                          value={draftKey}
+                          onChange={(e) => setDraftKey(e.target.value)}
+                          placeholder={isCustom ? "sk-..." : selectedDef?.placeholder}
+                          className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                        {selectedDef && (
+                          <p className="mt-1 text-[11px] text-ink-muted">
+                            Stored locally in your browser. Endpoint:{" "}
+                            <span className="font-mono text-ink-subtle">{selectedDef.baseUrl}</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between gap-2">
+                    {!editingExistingProvider ? (
+                      <button
+                        type="button"
+                        onClick={() => setModalProviderId(null)}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                      >
+                        Back
+                      </button>
+                    ) : (
+                      <div />
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canSave}
+                        onClick={() => void saveProviderFromModal(false)}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
+                      >
+                        Save
+                      </button>
+                      {!isCustom && (
+                        <button
+                          type="button"
+                          disabled={!canSave}
+                          onClick={() => void saveProviderFromModal(true)}
+                          className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
+                        >
+                          Save & Load Free Models
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
