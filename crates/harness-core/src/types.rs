@@ -47,7 +47,7 @@ impl ModelProfile {
             model_id: Some("electron-ai-300m".to_string()),
             api_key: None,
             bundled: true,
-            context_length: 8192,
+            context_length: 2048,
         }
     }
 }

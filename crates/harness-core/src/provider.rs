@@ -36,11 +36,116 @@ pub fn build_provider(profile: &ModelProfile) -> Box<dyn ModelProvider> {
     }
 }
 
+/// Formats chat history using Electron AI's native `<|user|>...<|end|><|assistant|>` template.
+pub fn format_electron_prompt(messages: &[Message]) -> String {
+    let mut out = String::new();
+    for msg in messages {
+        match msg.role {
+            Role::System => {
+                if !msg.content.trim().is_empty() {
+                    out.push_str(&format!("<|user|>[system] {}<|end|>", msg.content.trim()));
+                }
+            }
+            Role::User => {
+                out.push_str(&format!("<|user|>{}<|end|>", msg.content.trim()));
+            }
+            Role::Assistant => {
+                out.push_str(&format!("<|assistant|>{}<|end|>", msg.content.trim()));
+            }
+            Role::Tool => {
+                let name = msg
+                    .tool_result
+                    .as_ref()
+                    .map(|r| r.name.as_str())
+                    .unwrap_or("tool");
+                out.push_str(&format!(
+                    "<|user|>[tool_result name={name}]\n{}<|end|>",
+                    msg.content.trim()
+                ));
+            }
+        }
+    }
+    out.push_str("<|assistant|>");
+    out
+}
+
+/// Extracts compact `<tool>{"name":"...","args":{...}}</tool>` calls tailored for small models.
+/// Also accepts `"arguments"` as an alias for `"args"`. Returns `(clean_text, tool_calls)`.
+pub fn parse_tool_calls(text: &str) -> (String, Vec<ToolCall>) {
+    let mut calls = Vec::new();
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(start) = rest.find("<tool>") {
+        clean.push_str(&rest[..start]);
+        let after_start = &rest[start + "<tool>".len()..];
+        let Some(end) = after_start.find("</tool>") else {
+            clean.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        let inner = after_start[..end].trim();
+        let parsed = serde_json::from_str::<Value>(inner).ok().and_then(|v| {
+            let name = v.get("name")?.as_str()?.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            let arguments = v
+                .get("args")
+                .or_else(|| v.get("arguments"))
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            Some(ToolCall {
+                id: Uuid::new_v4().to_string(),
+                name,
+                arguments,
+            })
+        });
+
+        if let Some(call) = parsed {
+            calls.push(call);
+        } else {
+            clean.push_str(&rest[start..start + "<tool>".len() + end + "</tool>".len()]);
+        }
+        rest = &after_start[end + "</tool>".len()..];
+    }
+    clean.push_str(rest);
+    (clean.trim().to_string(), calls)
+}
+
+/// Extracts the assistant reply from `llama-cli --single-turn` stdout, stripping banner & stats.
+pub fn extract_llama_cli_reply(stdout: &str, prompt: &str) -> String {
+    let after_prompt = if let Some(idx) = stdout.find(prompt) {
+        &stdout[idx + prompt.len()..]
+    } else if let Some(idx) = stdout.rfind("<|assistant|>") {
+        &stdout[idx + "<|assistant|>".len()..]
+    } else {
+        stdout
+    };
+
+    let mut trimmed = after_prompt;
+    for marker in ["[ Prompt:", "\nExiting...", "<|end|>"] {
+        if let Some(idx) = trimmed.find(marker) {
+            trimmed = &trimmed[..idx];
+        }
+    }
+    trimmed.trim().to_string()
+}
+
+fn find_llama_cli() -> String {
+    for candidate in ["/opt/homebrew/bin/llama-cli", "/usr/local/bin/llama-cli"] {
+        if std::path::Path::new(candidate).exists() {
+            return candidate.to_string();
+        }
+    }
+    "llama-cli".to_string()
+}
+
 /// Local GGUF runtime adapter for the bundled Electron AI 300M model (or any user `.gguf`).
 ///
 /// When `base_url` is set, forwards requests to an embedded or local `llama-server` sidecar.
-/// When no sidecar is running yet, checks whether the `.gguf` file exists and surfaces a clear
-/// message so the UI can guide the user to attach weights or start the runtime.
+/// Otherwise runs the local `.gguf` directly via `llama-cli` using Electron's native chat template
+/// and parses compact `<tool>{...}</tool>` calls for agentic workflows.
 pub struct LocalGgufProvider {
     profile: ModelProfile,
 }
@@ -75,15 +180,50 @@ impl ModelProvider for LocalGgufProvider {
             return Err(ProviderError::LocalModelMissing(path));
         }
 
-        // Hook point for linking `llama-cpp-2` directly or spawning the bundled `llama-server`
-        // sidecar once the Electron AI 300M GGUF weights are packaged.
+        let prompt = format_electron_prompt(messages);
+        let ctx = self.profile.context_length.clamp(512, 2048);
+        let bin = find_llama_cli();
+
+        let output = tokio::process::Command::new(&bin)
+            .args([
+                "-m",
+                &path,
+                "-p",
+                &prompt,
+                "-n",
+                "256",
+                "--temp",
+                "0.4",
+                "--single-turn",
+                "--no-display-prompt",
+                "-c",
+                &ctx.to_string(),
+            ])
+            .output()
+            .await
+            .map_err(|e| {
+                ProviderError::InvalidResponse(format!(
+                    "failed to launch '{bin}' for local GGUF inference: {e}"
+                ))
+            })?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(ProviderError::InvalidResponse(format!(
+                "llama-cli exited with {}: {}",
+                output.status,
+                stderr.trim()
+            )));
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let raw_reply = extract_llama_cli_reply(&stdout, &prompt);
+        let (content, tool_calls) = parse_tool_calls(&raw_reply);
+
         Ok(CompletionResponse {
-            content: format!(
-                "Found local weights at `{path}` ({}). Ready to connect the embedded llama.cpp runtime.",
-                self.profile.name
-            ),
-            thought: Some("Verified local GGUF file path.".to_string()),
-            tool_calls: Vec::new(),
+            content,
+            thought: None,
+            tool_calls,
         })
     }
 }
@@ -255,5 +395,54 @@ impl ModelProvider for OpenAiCompatProvider {
             thought,
             tool_calls,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ToolResult;
+
+    #[test]
+    fn formats_electron_chat_template() {
+        let msgs = vec![
+            Message::new(Role::User, "hi"),
+            Message::new(Role::Assistant, "Hello!"),
+            Message::tool(ToolResult {
+                tool_call_id: "1".into(),
+                name: "read_file".into(),
+                output: "print('ok')".into(),
+                is_error: false,
+            }),
+        ];
+        assert_eq!(
+            format_electron_prompt(&msgs),
+            "<|user|>hi<|end|><|assistant|>Hello!<|end|><|user|>[tool_result name=read_file]\nprint('ok')<|end|><|assistant|>"
+        );
+    }
+
+    #[test]
+    fn parses_compact_tool_calls_and_leaves_bad_tags() {
+        let raw = r#"Let me check.
+<tool>{"name":"read_file","args":{"path":"index.html"}}</tool>
+<tool>{"name":"list_dir","arguments":{"path":"."}}</tool>
+<tool>not-json</tool>"#;
+        let (clean, calls) = parse_tool_calls(raw);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].name, "read_file");
+        assert_eq!(calls[0].arguments["path"], "index.html");
+        assert_eq!(calls[1].name, "list_dir");
+        assert_eq!(calls[1].arguments["path"], ".");
+        assert!(clean.contains("Let me check."));
+        assert!(clean.contains("<tool>not-json</tool>"));
+    }
+
+    #[test]
+    fn strips_llama_cli_banner_and_stats() {
+        let prompt = "<|user|>who are you?<|end|><|assistant|>";
+        let stdout = format!(
+            "Loading model...\n\n> {prompt}\nI am Electron AI.\n\n[ Prompt: 76.3 t/s | Generation: 170.2 t/s ]\n\nExiting...\n"
+        );
+        assert_eq!(extract_llama_cli_reply(&stdout, prompt), "I am Electron AI.");
     }
 }
