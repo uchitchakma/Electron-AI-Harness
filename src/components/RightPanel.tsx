@@ -1,16 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   ArrowUp,
   ChevronRight,
   FileCode2,
   FileDiff,
   Globe,
+  Home,
   MessageSquarePlus,
+  Plus,
   Puzzle,
   Search,
   Sparkles,
   Terminal,
+  X,
 } from "lucide-react";
 import { isTauriRuntime, sendTurn, uid } from "../bridge";
 import {
@@ -22,8 +24,46 @@ import {
 import type { AgentMode, Message, ModelProfile } from "../types";
 
 export type RightTab = "home" | "review" | "file" | "terminal" | "browser" | "side" | "skills";
+type TabKind = Exclude<RightTab, "home">;
+
+interface PanelTab {
+  id: string;
+  kind: TabKind;
+  title: string;
+  url?: string;
+  committedUrl?: string;
+  termLines?: Array<{ cmd: string; output: string; isError?: boolean }>;
+  termInput?: string;
+  termBusy?: boolean;
+  sideMsgs?: Message[];
+  sideInput?: string;
+  sideBusy?: boolean;
+}
+
+const STORAGE_PANEL_WIDTH = "eai_harness_right_width_v1";
+const MIN_WIDTH = 280;
+const MAX_WIDTH = 820;
+const DEFAULT_WIDTH = 340;
+const DEFAULT_BROWSER_URL = "https://ucdreams.com/electron-ai/playground/";
 
 const SKILL_CATEGORIES: SkillCategory[] = ["Design & UX", "Architecture & Code", "Workflow"];
+
+function tabIcon(kind: TabKind, className = "h-3.5 w-3.5") {
+  switch (kind) {
+    case "review":
+      return <FileDiff className={className} />;
+    case "file":
+      return <FileCode2 className={className} />;
+    case "terminal":
+      return <Terminal className={className} />;
+    case "browser":
+      return <Globe className={className} />;
+    case "side":
+      return <MessageSquarePlus className={className} />;
+    case "skills":
+      return <Sparkles className={className} />;
+  }
+}
 
 export const RightPanel: React.FC<{
   activeModel: ModelProfile;
@@ -32,14 +72,120 @@ export const RightPanel: React.FC<{
   mode: AgentMode;
   onOpenPlugins: () => void;
 }> = ({ activeModel, workspacePath, installedPluginsCount, mode, onOpenPlugins }) => {
-  const [tab, setTab] = useState<RightTab>("home");
+  const [tabs, setTabs] = useState<PanelTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>("home");
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const plusMenuRef = useRef<HTMLDivElement>(null);
+
   const [query, setQuery] = useState("");
-  const [browserUrl, setBrowserUrl] = useState("https://ucdreams.com/electron-ai/playground/");
-  const [sideInput, setSideInput] = useState("");
-  const [sideMsgs, setSideMsgs] = useState<Message[]>([]);
-  const [sideBusy, setSideBusy] = useState(false);
   const [enabledSkills, setEnabledSkills] = useState<string[]>(() => loadEnabledSkillIds());
   const [expandedSkillId, setExpandedSkillId] = useState<string | null>(null);
+
+  const [width, setWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(STORAGE_PANEL_WIDTH));
+      if (Number.isFinite(saved) && saved >= MIN_WIDTH && saved <= MAX_WIDTH) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_WIDTH;
+  });
+  const [dragging, setDragging] = useState(false);
+  const dragStartRef = useRef<{ x: number; startWidth: number }>({ x: 0, startWidth: DEFAULT_WIDTH });
+
+  useEffect(() => {
+    if (!plusMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target as Node)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPlusMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [plusMenuOpen]);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: MouseEvent) => {
+      const delta = dragStartRef.current.x - e.clientX;
+      const next = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, dragStartRef.current.startWidth + delta));
+      setWidth(next);
+    };
+    const onUp = () => {
+      setDragging(false);
+      try {
+        localStorage.setItem(STORAGE_PANEL_WIDTH, String(width));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+    return () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    };
+  }, [dragging, width]);
+
+  const openNewTab = (kind: TabKind, opts?: { url?: string; initialSideInput?: string }) => {
+    setPlusMenuOpen(false);
+    // Allow multiple browser, terminal, and side tabs; reuse singletons for review/file/skills
+    if (kind === "review" || kind === "file" || kind === "skills") {
+      const existing = tabs.find((t) => t.kind === kind);
+      if (existing) {
+        setActiveTabId(existing.id);
+        return;
+      }
+    }
+
+    const sameCount = tabs.filter((t) => t.kind === kind).length;
+    const baseLabel =
+      kind === "side"
+        ? "Side"
+        : kind === "file"
+          ? "Open File"
+          : kind.charAt(0).toUpperCase() + kind.slice(1);
+    const title =
+      kind === "browser" || kind === "terminal" || kind === "side"
+        ? `${baseLabel} ${sameCount + 1}`
+        : baseLabel;
+
+    const initialUrl = opts?.url || DEFAULT_BROWSER_URL;
+    const newTab: PanelTab = {
+      id: uid(),
+      kind,
+      title,
+      ...(kind === "browser" ? { url: initialUrl, committedUrl: initialUrl } : {}),
+      ...(kind === "terminal" ? { termLines: [], termInput: "", termBusy: false } : {}),
+      ...(kind === "side" ? { sideMsgs: [], sideInput: opts?.initialSideInput ?? "", sideBusy: false } : {}),
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(newTab.id);
+  };
+
+  const closeTab = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === id);
+      const next = prev.filter((t) => t.id !== id);
+      if (activeTabId === id) {
+        const fallback = next[idx] ?? next[idx - 1];
+        setActiveTabId(fallback ? fallback.id : "home");
+      }
+      return next;
+    });
+  };
+
+  const updateTab = (id: string, patch: Partial<PanelTab>) => {
+    setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  };
 
   const toggleSkill = (id: string) => {
     setEnabledSkills((prev) => {
@@ -55,51 +201,109 @@ export const RightPanel: React.FC<{
     if (!val) return;
     if (/^https?:\/\//i.test(val) || /^localhost:\d+/i.test(val) || /\.[a-z]{2,}$/i.test(val)) {
       const normalized = /^https?:\/\//i.test(val) ? val : `https://${val}`;
-      setBrowserUrl(normalized);
-      setTab("browser");
+      openNewTab("browser", { url: normalized });
     } else {
-      setSideInput(val);
-      setTab("side");
+      openNewTab("side", { initialSideInput: val });
     }
+    setQuery("");
   };
 
-  const handleSideSend = async () => {
-    const text = sideInput.trim();
-    if (!text || sideBusy) return;
+  const handleSideSend = async (tab: PanelTab) => {
+    const text = (tab.sideInput ?? "").trim();
+    if (!text || tab.sideBusy) return;
     const userMsg: Message = {
       id: uid(),
       role: "user",
       content: text,
       created_at: new Date().toISOString(),
     };
-    const next = [...sideMsgs, userMsg];
-    setSideMsgs(next);
-    setSideInput("");
-    setSideBusy(true);
+    const nextMsgs = [...(tab.sideMsgs ?? []), userMsg];
+    updateTab(tab.id, { sideMsgs: nextMsgs, sideInput: "", sideBusy: true });
     try {
       const reply = await sendTurn({
         model: activeModel,
         workspacePath,
-        history: next,
+        history: nextMsgs,
         mode,
       });
-      setSideMsgs([...next, reply]);
+      updateTab(tab.id, { sideMsgs: [...nextMsgs, reply], sideBusy: false });
     } catch (err) {
-      setSideMsgs([
-        ...next,
-        {
-          id: uid(),
-          role: "assistant",
-          content: err instanceof Error ? err.message : "Side question failed.",
-          created_at: new Date().toISOString(),
-        },
-      ]);
-    } finally {
-      setSideBusy(false);
+      updateTab(tab.id, {
+        sideMsgs: [
+          ...nextMsgs,
+          {
+            id: uid(),
+            role: "assistant",
+            content: err instanceof Error ? err.message : "Side question failed.",
+            created_at: new Date().toISOString(),
+          },
+        ],
+        sideBusy: false,
+      });
     }
   };
 
-  const items: Array<{ id: RightTab | "plugins"; label: string; icon: React.ReactNode; arrow?: boolean }> = [
+  const handleTermRun = async (tab: PanelTab) => {
+    const cmd = (tab.termInput ?? "").trim();
+    if (!cmd || tab.termBusy) return;
+    updateTab(tab.id, { termInput: "", termBusy: true });
+    try {
+      const res = await fetch("/api/agent/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "run_command",
+          args: { command: cmd },
+          workspacePath,
+        }),
+      });
+      const json = await res.json();
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === tab.id
+            ? {
+                ...t,
+                termBusy: false,
+                termLines: [
+                  ...(t.termLines ?? []),
+                  {
+                    cmd,
+                    output: String(json?.output ?? ""),
+                    isError: Boolean(json?.is_error),
+                  },
+                ],
+              }
+            : t
+        )
+      );
+    } catch (err) {
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === tab.id
+            ? {
+                ...t,
+                termBusy: false,
+                termLines: [
+                  ...(t.termLines ?? []),
+                  {
+                    cmd,
+                    output: err instanceof Error ? err.message : "Command failed.",
+                    isError: true,
+                  },
+                ],
+              }
+            : t
+        )
+      );
+    }
+  };
+
+  const menuItems: Array<{
+    id: TabKind | "plugins";
+    label: string;
+    icon: React.ReactNode;
+    arrow?: boolean;
+  }> = [
     { id: "review", label: "Review", icon: <FileDiff className="h-4 w-4 text-ink-muted" /> },
     { id: "file", label: "Open File", icon: <FileCode2 className="h-4 w-4 text-ink-muted" /> },
     { id: "terminal", label: "Terminal", icon: <Terminal className="h-4 w-4 text-ink-muted" /> },
@@ -111,240 +315,392 @@ export const RightPanel: React.FC<{
 
   const q = query.trim().toLowerCase();
   const visibleItems = q
-    ? items.filter((it) => it.label.toLowerCase().includes(q))
-    : items;
+    ? menuItems.filter((it) => it.label.toLowerCase().includes(q))
+    : menuItems;
+
+  const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
 
   return (
-    <aside className="hidden w-80 shrink-0 flex-col border-l border-line/80 bg-canvas lg:flex">
-      {tab === "home" ? (
-        <div className="flex flex-1 flex-col overflow-y-auto p-4">
-          <form onSubmit={handleSearchSubmit} className="mb-3">
-            <div className="flex items-center gap-2 rounded-full border border-line bg-card/85 px-3 py-1.5 shadow-sm focus-within:border-accent">
-              <Search className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search or enter a URL"
-                className="w-full bg-transparent text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
-              />
-            </div>
-          </form>
+    <>
+      {dragging && <div className="fixed inset-0 z-50 cursor-col-resize select-none" />}
+      <aside
+        style={{ width: `${width}px` }}
+        className="relative hidden shrink-0 flex-col border-l border-line/80 bg-canvas lg:flex"
+      >
+        {/* Draggable resize handle on left edge */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize side panel"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            dragStartRef.current = { x: e.clientX, startWidth: width };
+            setDragging(true);
+          }}
+          className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition ${
+            dragging ? "bg-accent/50" : "hover:bg-accent/30"
+          }`}
+        />
 
-          <nav className="space-y-0.5">
-            {visibleItems.map((it) => (
-              <button
-                key={it.id}
-                type="button"
-                onClick={() => (it.id === "plugins" ? onOpenPlugins() : setTab(it.id))}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-ink transition hover:bg-hover hover:text-ink-strong"
-              >
-                <span className="flex items-center gap-2.5">
-                  {it.icon}
-                  {it.label}
-                </span>
-                {it.arrow && <ChevronRight className="h-3.5 w-3.5 text-ink-subtle" />}
-              </button>
-            ))}
-          </nav>
-
-          <div className="mt-6 border-t border-line/70 pt-4 text-xs">
-            <div className="mb-2 text-[11px] font-medium text-ink-subtle">Runtime</div>
-            <div className="space-y-2 rounded-xl border border-line/70 bg-card/60 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Shell</span>
-                <span className="font-medium text-ink-strong">
-                  {isTauriRuntime() ? "Tauri 2 (Rust)" : "Browser Preview"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Model</span>
-                <span className="font-medium text-ink-strong">{activeModel.name}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-ink-muted">Plugins</span>
-                <span className="font-medium text-ink-strong">{installedPluginsCount} active</span>
-              </div>
-              <div className="truncate font-mono text-[10px] text-ink-subtle" title={workspacePath}>
-                {workspacePath}
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-line/80 px-3 py-2">
+        {/* Multi-tab strip */}
+        {tabs.length > 0 && (
+          <div className="flex items-center gap-0.5 border-b border-line/80 bg-sidebar/50 px-1.5 py-1">
             <button
               type="button"
-              onClick={() => setTab("home")}
-              className="rounded-md p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
-              aria-label="Back to panel menu"
+              onClick={() => setActiveTabId("home")}
+              title="Panel Home"
+              aria-label="Panel Home"
+              className={`shrink-0 rounded-md p-1.5 transition ${
+                activeTabId === "home"
+                  ? "bg-card text-ink-strong shadow-sm"
+                  : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+              }`}
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <Home className="h-3.5 w-3.5" />
             </button>
-            <span className="text-xs font-semibold capitalize text-ink-strong">
-              {tab === "side" ? "Side Question" : tab === "file" ? "Open File" : tab}
-            </span>
-          </div>
 
-          {tab === "review" && (
-            <div className="p-4 text-xs text-ink-muted">
-              No pending file diffs yet. Edits made via <code className="font-mono text-ink-strong">edit_file</code> or{" "}
-              <code className="font-mono text-ink-strong">write_file</code> appear here for review.
-            </div>
-          )}
-
-          {tab === "file" && (
-            <div className="p-4 text-xs text-ink-muted">
-              Workspace root: <div className="mt-1 truncate font-mono text-ink-strong">{workspacePath}</div>
-              <p className="mt-3">Run inside the Tauri desktop shell to browse and preview local files directly.</p>
-            </div>
-          )}
-
-          {tab === "terminal" && (
-            <div className="flex-1 overflow-auto bg-sidebar/50 p-3 font-mono text-[11px] text-ink-strong">
-              <div className="text-ink-subtle">$ electron-harness ready</div>
-              <div className="mt-1 text-ink-muted">Use run_command in Tauri mode to stream build &amp; test output here.</div>
-            </div>
-          )}
-
-          {tab === "browser" && (
-            <div className="flex flex-1 flex-col overflow-hidden">
-              <div className="border-b border-line/70 p-2">
-                <input
-                  value={browserUrl}
-                  onChange={(e) => setBrowserUrl(e.target.value)}
-                  className="w-full rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
-                  placeholder="https://..."
-                />
-              </div>
-              <iframe
-                src={browserUrl}
-                title="Electron Preview Browser"
-                className="flex-1 border-0 bg-white"
-              />
-            </div>
-          )}
-
-          {tab === "skills" && (
-            <div className="flex-1 space-y-4 overflow-y-auto p-3">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[11px] font-medium text-ink-muted">
-                  {enabledSkills.length}/{BUILTIN_SKILLS.length} active
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const allIds = BUILTIN_SKILLS.map((s) => s.id);
-                    const next = enabledSkills.length === allIds.length ? [] : allIds;
-                    setEnabledSkills(next);
-                    saveEnabledSkillIds(next);
-                  }}
-                  className="text-[11px] font-medium text-accent hover:underline"
-                >
-                  {enabledSkills.length === BUILTIN_SKILLS.length ? "Disable all" : "Enable all"}
-                </button>
-              </div>
-              {SKILL_CATEGORIES.map((category) => (
-                <div key={category} className="space-y-2">
-                  <div className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-                    {category}
-                  </div>
-                  {BUILTIN_SKILLS.filter((s) => s.category === category).map((s) => {
-                    const isOn = enabledSkills.includes(s.id);
-                    const isExpanded = expandedSkillId === s.id;
-                    return (
-                      <div
-                        key={s.id}
-                        className={`rounded-xl border p-3 transition ${
-                          isOn
-                            ? "border-line/90 bg-card/80"
-                            : "border-line/50 bg-card/40 opacity-70"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedSkillId(isExpanded ? null : s.id)}
-                            className="min-w-0 flex-1 text-left"
-                          >
-                            <div className="text-xs font-semibold text-ink-strong">{s.name}</div>
-                            <div className="mt-0.5 text-[11px] leading-snug text-ink-muted">
-                              {s.desc}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleSkill(s.id)}
-                            aria-label={`Toggle ${s.name}`}
-                            className={`mt-0.5 h-4 w-7 shrink-0 rounded-full p-0.5 transition ${
-                              isOn ? "bg-accent" : "bg-line"
-                            }`}
-                          >
-                            <span
-                              className={`block h-3 w-3 rounded-full bg-card shadow-sm transition-transform ${
-                                isOn ? "translate-x-3" : "translate-x-0"
-                              }`}
-                            />
-                          </button>
-                        </div>
-                        {isExpanded && (
-                          <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-line/60 bg-canvas p-2 font-mono text-[10px] leading-relaxed text-ink">
-                            {s.content}
-                          </pre>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
-              <p className="px-1 pt-1 text-[11px] text-ink-subtle">
-                Add custom rules in <code className="font-mono">.electron/lessons.md</code> or{" "}
-                <code className="font-mono">.electron/skills/*.md</code>.
-              </p>
-            </div>
-          )}
-
-          {tab === "side" && (
-            <div className="flex flex-1 flex-col overflow-hidden">
-              <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
-                {sideMsgs.length === 0 && (
-                  <p className="text-ink-subtle">Ask a quick side question without polluting your main thread.</p>
-                )}
-                {sideMsgs.map((m) => (
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+              {tabs.map((t) => {
+                const isActive = t.id === activeTabId;
+                return (
                   <div
-                    key={m.id}
-                    className={`rounded-xl px-3 py-2 ${
-                      m.role === "user"
-                        ? "ml-6 bg-card border border-line text-ink-strong"
-                        : "bg-sidebar/60 text-ink-strong"
+                    key={t.id}
+                    onClick={() => setActiveTabId(t.id)}
+                    className={`group flex max-w-[130px] shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      isActive
+                        ? "bg-card text-ink-strong shadow-sm"
+                        : "text-ink-muted hover:bg-hover hover:text-ink-strong"
                     }`}
                   >
-                    {m.content}
+                    <span className="shrink-0 opacity-80">{tabIcon(t.kind, "h-3 w-3")}</span>
+                    <span className="truncate">{t.title}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => closeTab(t.id, e)}
+                      aria-label={`Close ${t.title}`}
+                      className={`rounded p-0.5 transition hover:bg-hover ${
+                        isActive ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 hover:!opacity-100"
+                      }`}
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
                   </div>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5 border-t border-line/80 p-2">
+                );
+              })}
+            </div>
+
+            <div ref={plusMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                title="New tab"
+                aria-label="New tab"
+                className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              {plusMenuOpen && (
+                <div className="absolute right-0 top-8 z-30 w-44 rounded-xl border border-line bg-card p-1 shadow-xl">
+                  {(
+                    [
+                      { kind: "browser", label: "New Browser" },
+                      { kind: "terminal", label: "New Terminal" },
+                      { kind: "side", label: "Side Question" },
+                      { kind: "skills", label: "Skills" },
+                      { kind: "review", label: "Review" },
+                      { kind: "file", label: "Open File" },
+                    ] as Array<{ kind: TabKind; label: string }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.kind}
+                      type="button"
+                      onClick={() => openNewTab(opt.kind)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong transition hover:bg-hover"
+                    >
+                      <span className="text-ink-muted">{tabIcon(opt.kind, "h-3.5 w-3.5")}</span>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Home Launcher */}
+        {!activeTab ? (
+          <div className="flex flex-1 flex-col overflow-y-auto p-4">
+            <form onSubmit={handleSearchSubmit} className="mb-3">
+              <div className="flex items-center gap-2 rounded-full border border-line bg-card/85 px-3 py-1.5 shadow-sm focus-within:border-accent">
+                <Search className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
                 <input
-                  value={sideInput}
-                  onChange={(e) => setSideInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && void handleSideSend()}
-                  placeholder="Quick question…"
-                  className="flex-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search or enter a URL"
+                  className="w-full bg-transparent text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
                 />
+              </div>
+            </form>
+
+            <nav className="space-y-0.5">
+              {visibleItems.map((it) => (
                 <button
+                  key={it.id}
                   type="button"
-                  onClick={() => void handleSideSend()}
-                  disabled={sideBusy || !sideInput.trim()}
-                  className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-45"
-                  aria-label="Send side question"
+                  onClick={() => (it.id === "plugins" ? onOpenPlugins() : openNewTab(it.id))}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-ink transition hover:bg-hover hover:text-ink-strong"
                 >
-                  <ArrowUp className="h-3.5 w-3.5" />
+                  <span className="flex items-center gap-2.5">
+                    {it.icon}
+                    {it.label}
+                  </span>
+                  {it.arrow && <ChevronRight className="h-3.5 w-3.5 text-ink-subtle" />}
                 </button>
+              ))}
+            </nav>
+
+            <div className="mt-6 border-t border-line/70 pt-4 text-xs">
+              <div className="mb-2 text-[11px] font-medium text-ink-subtle">Runtime</div>
+              <div className="space-y-2 rounded-xl border border-line/70 bg-card/60 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Shell</span>
+                  <span className="font-medium text-ink-strong">
+                    {isTauriRuntime() ? "Tauri 2 (Rust)" : "Browser Preview"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Model</span>
+                  <span className="truncate font-medium text-ink-strong max-w-[160px]">
+                    {activeModel.name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-muted">Plugins</span>
+                  <span className="font-medium text-ink-strong">{installedPluginsCount} active</span>
+                </div>
+                <div className="truncate font-mono text-[10px] text-ink-subtle" title={workspacePath}>
+                  {workspacePath}
+                </div>
               </div>
             </div>
-          )}
-        </div>
-      )}
-    </aside>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            {activeTab.kind === "review" && (
+              <div className="p-4 text-xs text-ink-muted">
+                No pending file diffs yet. Edits made via{" "}
+                <code className="font-mono text-ink-strong">edit_file</code> or{" "}
+                <code className="font-mono text-ink-strong">write_file</code> appear here for review.
+              </div>
+            )}
+
+            {activeTab.kind === "file" && (
+              <div className="p-4 text-xs text-ink-muted">
+                Workspace root:{" "}
+                <div className="mt-1 truncate font-mono text-ink-strong">{workspacePath}</div>
+                <p className="mt-3">
+                  Run inside the Tauri desktop shell to browse and preview local files directly.
+                </p>
+              </div>
+            )}
+
+            {activeTab.kind === "terminal" && (
+              <div className="flex flex-1 flex-col overflow-hidden bg-sidebar/40 font-mono text-[11px]">
+                <div className="flex-1 space-y-2 overflow-y-auto p-3 text-ink-strong">
+                  <div className="text-ink-subtle">$ electron-harness ({workspacePath})</div>
+                  {(activeTab.termLines ?? []).map((entry, idx) => (
+                    <div key={idx} className="space-y-0.5">
+                      <div className="text-accent">$ {entry.cmd}</div>
+                      <pre
+                        className={`whitespace-pre-wrap break-words ${
+                          entry.isError ? "text-red-500" : "text-ink"
+                        }`}
+                      >
+                        {entry.output}
+                      </pre>
+                    </div>
+                  ))}
+                  {activeTab.termBusy && (
+                    <div className="text-ink-subtle animate-pulse">Running…</div>
+                  )}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleTermRun(activeTab);
+                  }}
+                  className="flex items-center gap-1.5 border-t border-line/80 bg-card/70 px-2.5 py-2"
+                >
+                  <span className="text-accent">$</span>
+                  <input
+                    value={activeTab.termInput ?? ""}
+                    onChange={(e) => updateTab(activeTab.id, { termInput: e.target.value })}
+                    placeholder="ls, git status, npm test…"
+                    className="flex-1 bg-transparent text-[11px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                  />
+                </form>
+              </div>
+            )}
+
+            {activeTab.kind === "browser" && (
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const raw = (activeTab.url ?? "").trim();
+                    if (!raw) return;
+                    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                    updateTab(activeTab.id, { url: normalized, committedUrl: normalized });
+                  }}
+                  className="flex items-center gap-1.5 border-b border-line/70 p-2"
+                >
+                  <input
+                    value={activeTab.url ?? ""}
+                    onChange={(e) => updateTab(activeTab.id, { url: e.target.value })}
+                    className="flex-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                    placeholder="https://..."
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent"
+                  >
+                    Go
+                  </button>
+                </form>
+                <iframe
+                  src={activeTab.committedUrl ?? DEFAULT_BROWSER_URL}
+                  title={activeTab.title}
+                  className="flex-1 border-0 bg-white"
+                />
+              </div>
+            )}
+
+            {activeTab.kind === "skills" && (
+              <div className="flex-1 space-y-4 overflow-y-auto p-3">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[11px] font-medium text-ink-muted">
+                    {enabledSkills.length}/{BUILTIN_SKILLS.length} active
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allIds = BUILTIN_SKILLS.map((s) => s.id);
+                      const next = enabledSkills.length === allIds.length ? [] : allIds;
+                      setEnabledSkills(next);
+                      saveEnabledSkillIds(next);
+                    }}
+                    className="text-[11px] font-medium text-accent hover:underline"
+                  >
+                    {enabledSkills.length === BUILTIN_SKILLS.length ? "Disable all" : "Enable all"}
+                  </button>
+                </div>
+                {SKILL_CATEGORIES.map((category) => (
+                  <div key={category} className="space-y-2">
+                    <div className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                      {category}
+                    </div>
+                    {BUILTIN_SKILLS.filter((s) => s.category === category).map((s) => {
+                      const isOn = enabledSkills.includes(s.id);
+                      const isExpanded = expandedSkillId === s.id;
+                      return (
+                        <div
+                          key={s.id}
+                          className={`rounded-xl border p-3 transition ${
+                            isOn
+                              ? "border-line/90 bg-card/80"
+                              : "border-line/50 bg-card/40 opacity-70"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSkillId(isExpanded ? null : s.id)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="text-xs font-semibold text-ink-strong">{s.name}</div>
+                              <div className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                                {s.desc}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleSkill(s.id)}
+                              aria-label={`Toggle ${s.name}`}
+                              className={`mt-0.5 h-4 w-7 shrink-0 rounded-full p-0.5 transition ${
+                                isOn ? "bg-accent" : "bg-line"
+                              }`}
+                            >
+                              <span
+                                className={`block h-3 w-3 rounded-full bg-card shadow-sm transition-transform ${
+                                  isOn ? "translate-x-3" : "translate-x-0"
+                                }`}
+                              />
+                            </button>
+                          </div>
+                          {isExpanded && (
+                            <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-line/60 bg-canvas p-2 font-mono text-[10px] leading-relaxed text-ink">
+                              {s.content}
+                            </pre>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+                <p className="px-1 pt-1 text-[11px] text-ink-subtle">
+                  Add custom rules in <code className="font-mono">.electron/lessons.md</code> or{" "}
+                  <code className="font-mono">.electron/skills/*.md</code>.
+                </p>
+              </div>
+            )}
+
+            {activeTab.kind === "side" && (
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
+                  {(activeTab.sideMsgs ?? []).length === 0 && (
+                    <div className="text-ink-muted">
+                      Ask a quick side question without leaving the main conversation.
+                    </div>
+                  )}
+                  {(activeTab.sideMsgs ?? []).map((m) => (
+                    <div
+                      key={m.id}
+                      className={`rounded-xl px-3 py-2 ${
+                        m.role === "user"
+                          ? "ml-6 bg-accent-soft text-ink-strong"
+                          : "mr-2 border border-line/70 bg-card/80 text-ink"
+                      }`}
+                    >
+                      {m.content}
+                    </div>
+                  ))}
+                  {activeTab.sideBusy && (
+                    <div className="text-ink-subtle animate-pulse">Thinking…</div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 border-t border-line/80 p-2">
+                  <input
+                    value={activeTab.sideInput ?? ""}
+                    onChange={(e) => updateTab(activeTab.id, { sideInput: e.target.value })}
+                    onKeyDown={(e) => e.key === "Enter" && void handleSideSend(activeTab)}
+                    placeholder="Quick question…"
+                    className="flex-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSideSend(activeTab)}
+                    disabled={activeTab.sideBusy || !(activeTab.sideInput ?? "").trim()}
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-45"
+                    aria-label="Send side question"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
+    </>
   );
 };
