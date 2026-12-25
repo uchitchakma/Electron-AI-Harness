@@ -1,16 +1,21 @@
 import React, { useState } from "react";
 import {
   ArrowLeft,
+  ArrowUp,
   Building2,
   ChevronDown,
-  Play,
+  Mic,
   Plus,
+  Shield,
+  Sparkles,
+  Square,
   Trash2,
   UserCheck,
   Users,
   X,
 } from "lucide-react";
-import { relativeTime, sendTurn, uid } from "../bridge";
+import { sendTurn, uid } from "../bridge";
+import { MessageRow } from "./MessageRow";
 import {
   TEAM_PRESETS,
   type AgentMode,
@@ -289,59 +294,110 @@ export const TeamView: React.FC<TeamViewProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-6">
-          <div className="mx-auto max-w-3xl space-y-4">
+          <div className="mx-auto max-w-3xl space-y-6">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center pt-20 text-center">
-                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent">
-                  <UserCheck className="h-5 w-5" />
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
+                  <Sparkles className="h-5 w-5" />
                 </div>
-                <h2 className="text-lg font-semibold text-ink-strong">
-                  Chat with {mainEntry ? mainEntry.member.name : organization.name}
+                <h2 className="text-xl font-semibold tracking-tight text-ink-strong">
+                  {mainEntry ? mainEntry.member.name : organization.name}
                 </h2>
-                <p className="mt-1 max-w-sm text-xs text-ink-muted">
-                  Send a message to {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "your main agent"}. Click{" "}
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
+                  {mainEntry ? `${mainEntry.member.role} at ${organization.name}. ` : ""}
+                  Running with{" "}
+                  <span className="font-medium text-ink-strong">{activeModel.name}</span>. Click{" "}
                   <strong>Manage Org</strong> above to manage teams and agents.
                 </p>
               </div>
             ) : (
-              messages.map((m) =>
-                m.memberId === "user" ? (
-                  <div key={m.id} className="flex justify-end">
-                    <div className="max-w-[78%] rounded-2xl border border-line bg-card/95 px-4 py-2.5 text-[14px] text-ink-strong shadow-sm">
-                      {m.content}
-                    </div>
-                  </div>
-                ) : (
-                  <div key={m.id} className="space-y-1">
-                    <div className="text-[11px] font-medium text-ink-muted">
-                      <span className="font-semibold text-ink-strong">{m.memberName}</span>{" "}
-                      <span className="text-accent">· {m.memberRole}</span>
-                      <span className="ml-2 text-ink-subtle">{relativeTime(m.created_at)}</span>
-                    </div>
-                    <div className="text-[14px] leading-relaxed text-ink-strong">{m.content}</div>
-                  </div>
-                )
-              )
+              messages.map((m) => (
+                <MessageRow
+                  key={m.id}
+                  message={{
+                    id: m.id,
+                    role: m.memberId === "user" ? "user" : "assistant",
+                    content: m.content,
+                    thought:
+                      m.memberId === "user"
+                        ? undefined
+                        : `${m.memberName} · ${m.memberRole}`,
+                    created_at: m.created_at,
+                  }}
+                />
+              ))
+            )}
+            {running && (
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+                Thinking…
+              </div>
             )}
           </div>
         </div>
 
+        {/* Exact Conversation Composer */}
         <form onSubmit={handleRunRound} className="px-6 pb-5 pt-2">
-          <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-line bg-card/95 px-4 py-2.5 shadow-sm">
-            <input
+          <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-card/95 px-4 pb-2.5 pt-3 shadow-sm">
+            <textarea
+              rows={1}
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
-              placeholder={`Message ${mainEntry ? mainEntry.member.name : organization.name}…`}
-              className="flex-1 bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleRunRound(e);
+                }
+              }}
+              placeholder={`Message ${mainEntry ? mainEntry.member.name : organization.name}, @ to mention, / for actions`}
+              className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={running || !topic.trim() || allAgents.length === 0}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
-              aria-label="Send message"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-            </button>
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSubView("manage")}
+                  className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                  title="Manage Org"
+                  aria-label="Manage Org"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+                <span className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong">
+                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  <span>{activeModel.name}</span>
+                  {activeModel.bundled && (
+                    <span className="font-normal text-ink-muted">300M</span>
+                  )}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs capitalize text-ink-muted">
+                  <Shield className="h-3.5 w-3.5" />
+                  <span>{mode}</span>
+                </span>
+                <button
+                  type="button"
+                  className="rounded-lg p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                  aria-label="Voice input"
+                >
+                  <Mic className="h-4 w-4" />
+                </button>
+                <button
+                  type="submit"
+                  disabled={!running && (!topic.trim() || allAgents.length === 0)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
+                  aria-label={running ? "Stop" : "Send"}
+                >
+                  {running ? (
+                    <Square className="h-3 w-3 fill-current" />
+                  ) : (
+                    <ArrowUp className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </form>
       </div>
