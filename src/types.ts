@@ -48,7 +48,7 @@ export interface Conversation {
 }
 
 export type AgentMode = "turbo" | "agent" | "chat";
-export type MainView = "chat" | "automations" | "plugins";
+export type MainView = "chat" | "automations" | "plugins" | "team";
 export type ThemeMode = "system" | "light" | "dark";
 export type InterfaceLayout = "knowledge" | "engineering";
 
@@ -274,6 +274,51 @@ export interface AutomationItem {
   enabled: boolean;
   lastRun: string;
 }
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+  goal: string;
+  enabled: boolean;
+  connectedTo: string[];
+}
+
+export interface TeamMessage {
+  id: string;
+  memberId: string;
+  memberName: string;
+  memberRole: string;
+  content: string;
+  created_at: string;
+}
+
+export const DEFAULT_TEAM: TeamMember[] = [
+  {
+    id: "ceo",
+    name: "Aria",
+    role: "CEO",
+    goal: "Break down high-level goals into clear tasks and coordinate the team.",
+    enabled: true,
+    connectedTo: ["finance", "access"],
+  },
+  {
+    id: "finance",
+    name: "Ravi",
+    role: "Finance Manager",
+    goal: "Track budgets, cloud/GPU costs, credit burn rate, and cost efficiency.",
+    enabled: true,
+    connectedTo: ["ceo"],
+  },
+  {
+    id: "access",
+    name: "Maya",
+    role: "Access Manager",
+    goal: "Guard credentials, permissions, API keys, and workspace security boundaries.",
+    enabled: true,
+    connectedTo: ["ceo"],
+  },
+];
 
 export const DEFAULT_AUTOMATIONS: AutomationItem[] = [
   {

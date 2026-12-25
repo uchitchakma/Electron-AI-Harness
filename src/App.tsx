@@ -23,11 +23,13 @@ import {
   Sparkles,
   Square,
   SquarePen,
+  Users,
 } from "lucide-react";
 import {
   BUNDLED_MODEL,
   DEFAULT_AUTOMATIONS,
   DEFAULT_SETTINGS,
+  DEFAULT_TEAM,
   THEME_PRESETS,
   type AgentMode,
   type AppSettings,
@@ -36,6 +38,8 @@ import {
   type MainView,
   type Message,
   type ModelProfile,
+  type TeamMember,
+  type TeamMessage,
 } from "./types";
 import { relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
@@ -43,6 +47,7 @@ import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
 import { AutomationsView } from "./components/AutomationsView";
 import { RightPanel } from "./components/RightPanel";
+import { TeamView } from "./components/TeamView";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
@@ -51,6 +56,8 @@ const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 const STORAGE_PROJECTS = "eai_harness_projects_v1";
+const STORAGE_TEAM = "eai_harness_team_v1";
+const STORAGE_TEAM_MSGS = "eai_harness_team_msgs_v1";
 
 interface ProjectItem {
   id: string;
@@ -105,6 +112,12 @@ export default function App() {
   );
   const [automations, setAutomations] = useState<AutomationItem[]>(() =>
     loadJson<AutomationItem[]>(STORAGE_AUTOMATIONS, DEFAULT_AUTOMATIONS)
+  );
+  const [team, setTeam] = useState<TeamMember[]>(() =>
+    loadJson<TeamMember[]>(STORAGE_TEAM, DEFAULT_TEAM)
+  );
+  const [teamMessages, setTeamMessages] = useState<TeamMessage[]>(() =>
+    loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
   );
   const [view, setView] = useState<MainView>("chat");
   const [mode, setMode] = useState<AgentMode>("turbo");
@@ -184,6 +197,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_PROJECTS, JSON.stringify(projects));
   }, [projects]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_TEAM, JSON.stringify(team));
+  }, [team]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_TEAM_MSGS, JSON.stringify(teamMessages));
+  }, [teamMessages]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_WORKSPACE, JSON.stringify(workspacePath));
@@ -375,6 +396,18 @@ export default function App() {
             >
               <LayoutGrid className="h-4 w-4 text-ink-muted" />
               <span>Plugins</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("team")}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                view === "team"
+                  ? "bg-hover font-medium text-ink-strong"
+                  : "text-ink hover:bg-hover/70"
+              }`}
+            >
+              <Users className="h-4 w-4 text-ink-muted" />
+              <span>Team</span>
             </button>
           </nav>
 
@@ -620,6 +653,25 @@ export default function App() {
                 prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
               )
             }
+          />
+        ) : view === "team" ? (
+          <TeamView
+            members={team}
+            messages={teamMessages}
+            activeModel={activeModel}
+            workspacePath={workspacePath}
+            mode={mode}
+            onAddMember={(m) => setTeam((prev) => [...prev, m])}
+            onToggleMember={(id) =>
+              setTeam((prev) =>
+                prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m))
+              )
+            }
+            onDeleteMember={(id) =>
+              setTeam((prev) => prev.filter((m) => m.id !== id))
+            }
+            onAddMessage={(msg) => setTeamMessages((prev) => [...prev, msg])}
+            onClearMessages={() => setTeamMessages([])}
           />
         ) : view === "automations" ? (
           <AutomationsView
