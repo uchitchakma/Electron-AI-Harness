@@ -38,21 +38,126 @@ function renderInline(text: string): React.ReactNode[] {
   });
 }
 
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div className="my-2 overflow-hidden rounded-xl border border-line bg-sidebar/55 shadow-sm">
+      <div className="flex items-center justify-between border-b border-line/80 bg-sidebar/80 px-3.5 py-1.5 text-[11px] font-medium text-ink-muted">
+        <span className="font-mono lowercase">{language || "code"}</span>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-ink transition hover:bg-hover hover:text-ink-strong"
+          aria-label="Copy code"
+        >
+          {copied ? (
+            <>
+              <Check className="h-3 w-3 text-accent" />
+              <span className="text-accent">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-3 w-3" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-3.5 font-mono text-[12.5px] leading-relaxed text-ink-strong">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+type Segment =
+  | { kind: "text"; text: string }
+  | { kind: "code"; language: string; code: string };
+
+function parseSegments(content: string): Segment[] {
+  const segments: Segment[] = [];
+  const fenceRe = /```([a-zA-Z0-9_+\-#.]*)\n?([\s\S]*?)(?:```|$)/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = fenceRe.exec(content)) !== null) {
+    if (match.index > last) {
+      const text = content.slice(last, match.index).trim();
+      if (text) segments.push({ kind: "text", text });
+    }
+    const lang = match[1]?.trim() || "code";
+    const code = match[2].replace(/\n$/, "");
+    segments.push({ kind: "code", language: lang, code });
+    last = match.index + match[0].length;
+    if (!match[0].endsWith("```")) break;
+  }
+
+  if (last < content.length) {
+    const tail = content.slice(last).trim();
+    if (tail) {
+      // Auto-box unfenced code replies from small models (e.g. raw `def is_prime(n): ...`)
+      const looksLikeRawCode =
+        segments.length === 0 &&
+        tail.includes("\n") &&
+        /^(?:def |class |import |from |function |const |let |var |public class |#include |<!doctype html>|<html)/i.test(
+          tail
+        );
+      if (looksLikeRawCode) {
+        const lang = /^(?:def |class |import |from )/m.test(tail)
+          ? "python"
+          : /^(?:<!doctype html>|<html)/i.test(tail)
+            ? "html"
+            : /^#include/m.test(tail)
+              ? "c"
+              : /^public class/m.test(tail)
+                ? "java"
+                : "code";
+        segments.push({ kind: "code", language: lang, code: tail });
+      } else {
+        segments.push({ kind: "text", text: tail });
+      }
+    }
+  }
+
+  return segments;
+}
+
 function SimpleMarkdown({ content }: { content: string }) {
-  const lines = content.split("\n");
+  const segments = parseSegments(content);
   return (
     <div className="space-y-2 text-[14px] leading-relaxed text-ink-strong">
-      {lines.map((line, i) => {
-        if (!line.trim()) return <div key={i} className="h-1" />;
-        if (line.startsWith("- ")) {
-          return (
-            <div key={i} className="flex gap-2 pl-1">
-              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle" />
-              <span>{renderInline(line.slice(2))}</span>
-            </div>
-          );
+      {segments.map((seg, sIdx) => {
+        if (seg.kind === "code") {
+          return <CodeBlock key={sIdx} language={seg.language} code={seg.code} />;
         }
-        return <p key={i}>{renderInline(line)}</p>;
+        const lines = seg.text.split("\n");
+        return (
+          <div key={sIdx} className="space-y-2">
+            {lines.map((line, i) => {
+              if (!line.trim()) return <div key={i} className="h-1" />;
+              if (line.startsWith("- ")) {
+                return (
+                  <div key={i} className="flex gap-2 pl-1">
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle" />
+                    <span>{renderInline(line.slice(2))}</span>
+                  </div>
+                );
+              }
+              return <p key={i}>{renderInline(line)}</p>;
+            })}
+          </div>
+        );
       })}
     </div>
   );
