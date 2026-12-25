@@ -58,28 +58,164 @@ export async function sendTurn(params: {
       headers.Authorization = `Bearer ${model.api_key.trim()}`;
     }
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model: model.model_id || model.name,
-        messages: history
-          .filter((m) => m.role !== "tool")
-          .map((m) => ({ role: m.role, content: m.content })),
-      }),
-    });
+    const AGENT_TOOLS = [
+      {
+        type: "function",
+        function: {
+          name: "list_dir",
+          description: "List files and folders at a path (workspace-relative or ~/Downloads).",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string", description: "Directory path, e.g. '.' or '~/Downloads'." } },
+          },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          description: "Read a UTF-8 text file.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+          },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "write_file",
+          description: "Create or overwrite a UTF-8 text file.",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string" },
+              content: { type: "string" },
+            },
+            required: ["path", "content"],
+          },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "edit_file",
+          description: "Replace an exact text snippet in a file.",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string" },
+              target: { type: "string" },
+              replacement: { type: "string" },
+            },
+            required: ["path", "target", "replacement"],
+          },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "run_command",
+          description: "Execute a shell command on the user's machine (e.g. npm create vite, ls, pytest).",
+          parameters: {
+            type: "object",
+            properties: { command: { type: "string" } },
+            required: ["command"],
+          },
+        },
+      },
+    ];
 
-    if (!res.ok) {
-      throw new Error(`Provider error (${res.status}): ${await res.text()}`);
+    const apiMessages: Array<Record<string, unknown>> = [
+      {
+        role: "system",
+        content: `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed). Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`,
+      },
+      ...history
+        .filter((m) => m.role !== "tool")
+        .map((m) => ({ role: m.role, content: m.content })),
+    ];
+
+    const toolLogs: string[] = [];
+
+    for (let step = 0; step < 6; step++) {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        signal,
+        body: JSON.stringify({
+          model: model.model_id || model.name,
+          messages: apiMessages,
+          tools: AGENT_TOOLS,
+          tool_choice: "auto",
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Provider error (${res.status}): ${await res.text()}`);
+      }
+
+      const data = await res.json();
+      const message = data?.choices?.[0]?.message;
+      const toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }> =
+        Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+
+      if (toolCalls.length === 0) {
+        const finalThought =
+          toolLogs.length > 0
+            ? toolLogs.join("\n")
+            : message?.reasoning_content ?? undefined;
+        return {
+          id: uid(),
+          role: "assistant",
+          content: message?.content ?? "",
+          thought: finalThought,
+          created_at: new Date().toISOString(),
+        };
+      }
+
+      apiMessages.push({
+        role: "assistant",
+        content: message?.content ?? "",
+        tool_calls: toolCalls,
+      });
+
+      for (const tc of toolCalls) {
+        const name = tc.function?.name || "";
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = JSON.parse(tc.function?.arguments || "{}");
+        } catch {
+          parsedArgs = {};
+        }
+
+        onToken?.(`Running tool \`${name}\`…`);
+
+        const toolRes = await fetch("/api/agent/tool", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: JSON.stringify({ name, args: parsedArgs, workspacePath }),
+        });
+        const toolJson = await toolRes.json();
+        const output = String(toolJson?.output ?? "");
+        const status = toolJson?.is_error ? "ERR" : "OK";
+        toolLogs.push(`[${status}] ${name}(${JSON.stringify(parsedArgs)}) -> ${output.slice(0, 220)}`);
+
+        apiMessages.push({
+          role: "tool",
+          tool_call_id: tc.id || uid(),
+          content: output,
+        });
+      }
     }
 
-    const data = await res.json();
-    const message = data?.choices?.[0]?.message;
     return {
       id: uid(),
       role: "assistant",
-      content: message?.content ?? "",
-      thought: message?.reasoning_content ?? undefined,
+      thought: toolLogs.join("\n"),
+      content: "Reached maximum agent steps (6).",
       created_at: new Date().toISOString(),
     };
   }

@@ -141,26 +141,92 @@ function parseSegments(content: string): Segment[] {
 function SimpleMarkdown({ content }: { content: string }) {
   const segments = parseSegments(content);
   return (
-    <div className="space-y-2 text-[14px] leading-relaxed text-ink-strong">
+    <div className="space-y-2.5 text-[14px] leading-relaxed text-ink-strong">
       {segments.map((seg, sIdx) => {
         if (seg.kind === "code") {
           return <CodeBlock key={sIdx} language={seg.language} code={seg.code} />;
         }
         const lines = seg.text.split("\n");
+        const nodes: React.ReactNode[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const trimmed = line.trim();
+          if (!trimmed) {
+            nodes.push(<div key={i} className="h-1" />);
+            continue;
+          }
+          if (/^---+$/.test(trimmed)) {
+            nodes.push(<hr key={i} className="my-2 border-line/80" />);
+            continue;
+          }
+          const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+          if (headingMatch) {
+            const level = headingMatch[1].length;
+            const cls =
+              level === 1
+                ? "mt-2 text-lg font-bold text-ink-strong"
+                : level === 2
+                  ? "mt-2 text-base font-bold text-ink-strong"
+                  : "mt-1.5 text-sm font-semibold text-ink-strong";
+            nodes.push(
+              <div key={i} className={cls}>
+                {renderInline(headingMatch[2])}
+              </div>
+            );
+            continue;
+          }
+          // Markdown table block
+          if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|[\s\-:|]+\|$/.test(lines[i + 1].trim())) {
+            const headerCells = trimmed.split("|").slice(1, -1).map((c) => c.trim());
+            const bodyRows: string[][] = [];
+            let j = i + 2;
+            while (j < lines.length && lines[j].trim().startsWith("|")) {
+              bodyRows.push(lines[j].trim().split("|").slice(1, -1).map((c) => c.trim()));
+              j++;
+            }
+            nodes.push(
+              <div key={i} className="my-2 overflow-x-auto rounded-xl border border-line bg-card/70">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-line bg-sidebar/60">
+                      {headerCells.map((h, hi) => (
+                        <th key={hi} className="px-3 py-2 font-semibold text-ink-strong">
+                          {renderInline(h)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bodyRows.map((row, ri) => (
+                      <tr key={ri} className="border-b border-line/60 last:border-0">
+                        {row.map((cell, ci) => (
+                          <td key={ci} className="px-3 py-2 text-ink">
+                            {renderInline(cell)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+            i = j - 1;
+            continue;
+          }
+          if (line.startsWith("- ") || line.startsWith("* ")) {
+            nodes.push(
+              <div key={i} className="flex gap-2 pl-1">
+                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle" />
+                <span>{renderInline(line.slice(2))}</span>
+              </div>
+            );
+            continue;
+          }
+          nodes.push(<p key={i}>{renderInline(line)}</p>);
+        }
         return (
-          <div key={sIdx} className="space-y-2">
-            {lines.map((line, i) => {
-              if (!line.trim()) return <div key={i} className="h-1" />;
-              if (line.startsWith("- ")) {
-                return (
-                  <div key={i} className="flex gap-2 pl-1">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle" />
-                    <span>{renderInline(line.slice(2))}</span>
-                  </div>
-                );
-              }
-              return <p key={i}>{renderInline(line)}</p>;
-            })}
+          <div key={sIdx} className="space-y-1.5">
+            {nodes}
           </div>
         );
       })}
