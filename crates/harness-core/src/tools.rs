@@ -64,6 +64,18 @@ pub fn builtin_definitions() -> Vec<ToolDefinition> {
                 "required": ["command"]
             }),
         },
+        ToolDefinition {
+            name: "spawn_subagent".to_string(),
+            description: "Delegate a focused subtask to a fresh subagent with its own clean context window.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "role": { "type": "string", "description": "Short role label (e.g. 'CSS Inspector')." },
+                    "task": { "type": "string", "description": "Clear, focused subtask and what to return." }
+                },
+                "required": ["task"]
+            }),
+        },
     ]
 }
 
@@ -77,6 +89,10 @@ impl ToolExecutor {
         Self {
             workspace_root: workspace_root.into(),
         }
+    }
+
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
     }
 
     pub async fn execute(&self, call: &ToolCall) -> ToolResult {

@@ -119,4 +119,96 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn agent_spawns_subagent_and_returns_summary() {
+        let dir = std::env::temp_dir().join(format!("eai-sub-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let provider = MockProvider {
+            responses: Arc::new(Mutex::new(vec![
+                // Parent asks for a subagent
+                CompletionResponse {
+                    content: String::new(),
+                    thought: None,
+                    tool_calls: vec![ToolCall {
+                        id: "p1".into(),
+                        name: "spawn_subagent".into(),
+                        arguments: json!({
+                            "role": "CSS Inspector",
+                            "task": "Report the primary button color"
+                        }),
+                    }],
+                },
+                // Child runs in its own fresh context and finishes
+                CompletionResponse {
+                    content: "Primary button color is #4E7525.".into(),
+                    thought: None,
+                    tool_calls: vec![],
+                },
+                // Parent receives the summary and finishes
+                CompletionResponse {
+                    content: "Subagent found: #4E7525.".into(),
+                    thought: None,
+                    tool_calls: vec![],
+                },
+            ])),
+        };
+
+        let mut history = vec![Message::new(Role::User, "Check the button color")];
+        let mut events = Vec::new();
+        let runner = AgentRunner::new(&provider, ToolExecutor::new(&dir));
+        runner.run(&mut history, |ev| events.push(ev)).await.unwrap();
+
+        assert!(history.iter().any(|m| m.role == Role::Tool && m.content.contains("#4E7525")));
+        assert_eq!(history.last().unwrap().content, "Subagent found: #4E7525.");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn subagent_blocks_nested_recursion() {
+        let dir = std::env::temp_dir().join(format!("eai-subrec-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let provider = MockProvider {
+            responses: Arc::new(Mutex::new(vec![
+                CompletionResponse {
+                    content: String::new(),
+                    thought: None,
+                    tool_calls: vec![ToolCall {
+                        id: "p1".into(),
+                        name: "spawn_subagent".into(),
+                        arguments: json!({ "task": "child task" }),
+                    }],
+                },
+                CompletionResponse {
+                    content: String::new(),
+                    thought: None,
+                    tool_calls: vec![ToolCall {
+                        id: "c1".into(),
+                        name: "spawn_subagent".into(),
+                        arguments: json!({ "task": "grandchild blocked" }),
+                    }],
+                },
+                CompletionResponse {
+                    content: "Handled depth limit.".into(),
+                    thought: None,
+                    tool_calls: vec![],
+                },
+                CompletionResponse {
+                    content: "Done.".into(),
+                    thought: None,
+                    tool_calls: vec![],
+                },
+            ])),
+        };
+
+        let mut history = vec![Message::new(Role::User, "Test depth limit")];
+        let runner = AgentRunner::new(&provider, ToolExecutor::new(&dir)).with_max_depth(1);
+        runner.run(&mut history, |_| {}).await.unwrap();
+        assert_eq!(history.last().unwrap().content, "Done.");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

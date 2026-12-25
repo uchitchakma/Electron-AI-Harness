@@ -1,11 +1,13 @@
 use crate::provider::ModelProvider;
 use crate::tools::{builtin_definitions, ToolExecutor};
-use crate::types::{AgentEvent, Message, Role};
+use crate::types::{AgentEvent, Message, Role, ToolResult};
 
 pub struct AgentRunner<'a> {
     provider: &'a dyn ModelProvider,
     tools: ToolExecutor,
     max_steps: usize,
+    depth: usize,
+    max_depth: usize,
 }
 
 impl<'a> AgentRunner<'a> {
@@ -14,11 +16,18 @@ impl<'a> AgentRunner<'a> {
             provider,
             tools,
             max_steps: 8,
+            depth: 0,
+            max_depth: 1,
         }
     }
 
     pub fn with_max_steps(mut self, max_steps: usize) -> Self {
         self.max_steps = max_steps;
+        self
+    }
+
+    pub fn with_max_depth(mut self, max_depth: usize) -> Self {
+        self.max_depth = max_depth;
         self
     }
 
@@ -31,6 +40,14 @@ impl<'a> AgentRunner<'a> {
     where
         F: FnMut(AgentEvent),
     {
+        self.run_dyn(history, &mut on_event).await
+    }
+
+    async fn run_dyn(
+        &self,
+        history: &mut Vec<Message>,
+        on_event: &mut dyn FnMut(AgentEvent),
+    ) -> Result<(), String> {
         let tool_defs = builtin_definitions();
 
         for _step in 0..self.max_steps {
@@ -69,7 +86,11 @@ impl<'a> AgentRunner<'a> {
 
             for call in response.tool_calls {
                 on_event(AgentEvent::ToolCallStarted { call: call.clone() });
-                let result = self.tools.execute(&call).await;
+                let result = if call.name == "spawn_subagent" {
+                    self.run_subagent(&call.id, &call.arguments, on_event).await
+                } else {
+                    self.tools.execute(&call).await
+                };
                 on_event(AgentEvent::ToolCallFinished {
                     result: result.clone(),
                 });
@@ -82,5 +103,77 @@ impl<'a> AgentRunner<'a> {
             message: msg.clone(),
         });
         Err(msg)
+    }
+
+    async fn run_subagent(
+        &self,
+        call_id: &str,
+        args: &serde_json::Value,
+        on_event: &mut dyn FnMut(AgentEvent),
+    ) -> ToolResult {
+        if self.depth >= self.max_depth {
+            return ToolResult {
+                tool_call_id: call_id.to_string(),
+                name: "spawn_subagent".to_string(),
+                output: format!("subagent depth limit reached (max_depth={})", self.max_depth),
+                is_error: true,
+            };
+        }
+
+        let task = match args.get("task").and_then(|v| v.as_str()).map(str::trim) {
+            Some(t) if !t.is_empty() => t,
+            _ => {
+                return ToolResult {
+                    tool_call_id: call_id.to_string(),
+                    name: "spawn_subagent".to_string(),
+                    output: "missing required argument 'task'".to_string(),
+                    is_error: true,
+                };
+            }
+        };
+        let role = args
+            .get("role")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Helper");
+
+        on_event(AgentEvent::Thinking {
+            text: format!("Subagent ({role}): {task}"),
+        });
+
+        let mut child_history = vec![Message::new(Role::User, format!("[subagent: {role}] {task}"))];
+        let child = AgentRunner {
+            provider: self.provider,
+            tools: ToolExecutor::new(self.tools.workspace_root()),
+            max_steps: 4,
+            depth: self.depth + 1,
+            max_depth: self.max_depth,
+        };
+
+        let mut noop = |_ev: AgentEvent| {};
+        let outcome = Box::pin(child.run_dyn(&mut child_history, &mut noop)).await;
+        match outcome {
+            Ok(()) => {
+                let summary = child_history
+                    .iter()
+                    .rev()
+                    .find(|m| m.role == Role::Assistant)
+                    .map(|m| m.content.clone())
+                    .unwrap_or_else(|| "(subagent returned no output)".to_string());
+                ToolResult {
+                    tool_call_id: call_id.to_string(),
+                    name: "spawn_subagent".to_string(),
+                    output: summary,
+                    is_error: false,
+                }
+            }
+            Err(err) => ToolResult {
+                tool_call_id: call_id.to_string(),
+                name: "spawn_subagent".to_string(),
+                output: format!("subagent ({role}) failed: {err}"),
+                is_error: true,
+            },
+        }
     }
 }
