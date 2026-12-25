@@ -7,6 +7,13 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    proxy: {
+      "/api/llama": {
+        target: "http://127.0.0.1:8089",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/llama/, ""),
+      },
+    },
   },
   build: {
     outDir: "dist",

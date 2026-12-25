@@ -82,6 +82,54 @@ export async function sendTurn(params: {
     };
   }
 
+  if (model.kind === "local_gguf") {
+    const endpoint = model.base_url?.trim()
+      ? `${model.base_url.trim().replace(/\/+$/, "")}/completion`
+      : "/api/llama/completion";
+    const prompt =
+      history
+        .filter((m) => m.role !== "tool")
+        .slice(-8)
+        .map((m) =>
+          m.role === "assistant"
+            ? `<|assistant|>${m.content.trim()}<|end|>`
+            : `<|user|>${m.content.trim()}<|end|>`
+        )
+        .join("") + "<|assistant|>";
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          n_predict: 256,
+          temperature: 0.4,
+          top_k: 40,
+          stop: ["<|end|>", "<|user|>"],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`llama-server HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const rawContent = String(data?.content ?? "").replace(/<\|end\|>/g, "").trim();
+      const tps =
+        data?.timings?.predicted_per_second != null
+          ? `${Number(data.timings.predicted_per_second).toFixed(1)} tok/s`
+          : null;
+      return {
+        id: uid(),
+        role: "assistant",
+        thought: tps ? `Electron AI 300M (Q8_0 GGUF) · ${tps}` : "Electron AI 300M (Q8_0 GGUF)",
+        content: rawContent || "(empty response)",
+        created_at: new Date().toISOString(),
+      };
+    } catch {
+      // Fall through to helpful setup message if llama-server isn't running
+    }
+  }
+
   const target = model.model_path || "models/electron-ai-300m.gguf";
   return {
     id: uid(),
