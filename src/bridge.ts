@@ -36,8 +36,9 @@ export async function sendTurn(params: {
   workspacePath: string;
   history: Message[];
   mode: AgentMode;
+  onToken?: (partial: string) => void;
 }): Promise<Message> {
-  const { model, workspacePath, history, mode } = params;
+  const { model, workspacePath, history, mode, onToken } = params;
 
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
@@ -98,6 +99,7 @@ export async function sendTurn(params: {
         .join("") + "<|assistant|>";
 
     try {
+      const useStream = Boolean(onToken);
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -109,12 +111,56 @@ export async function sendTurn(params: {
           top_p: 0.92,
           repeat_penalty: 1.15,
           repeat_last_n: 64,
+          stream: useStream,
           stop: ["<|end|>", "<|user|>"],
         }),
       });
       if (!res.ok) {
         throw new Error(`llama-server HTTP ${res.status}`);
       }
+
+      if (useStream && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let fullText = "";
+        let tps: string | null = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const jsonStr = trimmed.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") continue;
+            try {
+              const chunk = JSON.parse(jsonStr);
+              if (typeof chunk?.content === "string") {
+                fullText += chunk.content;
+                onToken?.(fullText.replace(/<\|end\|>/g, ""));
+              }
+              if (chunk?.timings?.predicted_per_second != null) {
+                tps = `${Number(chunk.timings.predicted_per_second).toFixed(1)} tok/s`;
+              }
+            } catch {
+              // Ignore partial SSE chunk
+            }
+          }
+        }
+        const rawContent = fullText.replace(/<\|end\|>/g, "").trim();
+        return {
+          id: uid(),
+          role: "assistant",
+          thought: tps ? `Electron AI 300M (Q8_0 GGUF) · ${tps}` : "Electron AI 300M (Q8_0 GGUF)",
+          content: rawContent || "(empty response)",
+          created_at: new Date().toISOString(),
+        };
+      }
+
       const data = await res.json();
       const rawContent = String(data?.content ?? "").replace(/<\|end\|>/g, "").trim();
       const tps =

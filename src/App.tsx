@@ -227,12 +227,28 @@ export default function App() {
     setInput("");
     setBusy(true);
 
+    const streamId = uid();
     try {
       const reply = await sendTurn({
         model: activeModel,
         workspacePath,
         history: nextHistory,
         mode,
+        onToken: (partial) => {
+          const draft: Message = {
+            id: streamId,
+            role: "assistant",
+            content: partial,
+            created_at: new Date().toISOString(),
+          };
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === convId
+                ? { ...c, messages: [...nextHistory, draft], updated_at: new Date().toISOString() }
+                : c
+            )
+          );
+        },
       });
 
       setConversations((prev) =>

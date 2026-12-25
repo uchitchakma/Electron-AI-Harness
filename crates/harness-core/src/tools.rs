@@ -41,6 +41,19 @@ pub fn builtin_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "edit_file".to_string(),
+            description: "Replace an exact text snippet inside an existing workspace file.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Workspace-relative file path." },
+                    "target": { "type": "string", "description": "Exact existing text to replace." },
+                    "replacement": { "type": "string", "description": "New replacement text." }
+                },
+                "required": ["path", "target", "replacement"]
+            }),
+        },
+        ToolDefinition {
             name: "run_command".to_string(),
             description: "Execute a shell command with the workspace root as working directory.".to_string(),
             parameters: json!({
@@ -71,6 +84,7 @@ impl ToolExecutor {
             "list_dir" => self.list_dir(&call.arguments).await,
             "read_file" => self.read_file(&call.arguments).await,
             "write_file" => self.write_file(&call.arguments).await,
+            "edit_file" => self.edit_file(&call.arguments).await,
             "run_command" => self.run_command(&call.arguments).await,
             other => Err(format!("unknown tool: {other}")),
         };
@@ -177,6 +191,41 @@ impl ToolExecutor {
             .await
             .map_err(|e| format!("failed to write '{}': {e}", target.display()))?;
         Ok(format!("Wrote {} bytes to {rel}", content.len()))
+    }
+
+    async fn edit_file(&self, args: &Value) -> Result<String, String> {
+        let rel = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'path'".to_string())?;
+        let needle = args
+            .get("target")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'target'".to_string())?;
+        let replacement = args
+            .get("replacement")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'replacement'".to_string())?;
+        if needle.is_empty() {
+            return Err("argument 'target' must not be empty".to_string());
+        }
+        let target_path = self.resolve_workspace_path(rel)?;
+        let current = tokio::fs::read_to_string(&target_path)
+            .await
+            .map_err(|e| format!("failed to read '{}': {e}", target_path.display()))?;
+        if !current.contains(needle) {
+            return Err(format!("target snippet not found in '{rel}'"));
+        }
+        let count = current.matches(needle).count();
+        let updated = current.replacen(needle, replacement, 1);
+        tokio::fs::write(&target_path, &updated)
+            .await
+            .map_err(|e| format!("failed to write '{}': {e}", target_path.display()))?;
+        if count > 1 {
+            Ok(format!("Replaced first of {count} matches in {rel}"))
+        } else {
+            Ok(format!("Edited {rel} (1 replacement)"))
+        }
     }
 
     async fn run_command(&self, args: &Value) -> Result<String, String> {

@@ -1,10 +1,12 @@
 pub mod agent;
 pub mod provider;
+pub mod skills;
 pub mod tools;
 pub mod types;
 
 pub use agent::AgentRunner;
 pub use provider::{build_provider, LocalGgufProvider, ModelProvider, OpenAiCompatProvider, ProviderError};
+pub use skills::{load_workspace_context, SkillDoc};
 pub use tools::{builtin_definitions, ToolExecutor};
 pub use types::{
     AgentEvent, CompletionResponse, Message, ModelProfile, ProviderKind, Role, ToolCall,
@@ -86,6 +88,34 @@ mod tests {
 
         assert!(result.is_error);
         assert!(result.output.contains("escapes workspace root"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn edit_file_replaces_exact_snippet() {
+        let dir = std::env::temp_dir().join(format!("eai-edit-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("app.js");
+        std::fs::write(&file, "const color = 'red';\nconsole.log(color);\n").unwrap();
+
+        let executor = ToolExecutor::new(&dir);
+        let res = executor
+            .execute(&ToolCall {
+                id: "call_edit".into(),
+                name: "edit_file".into(),
+                arguments: json!({
+                    "path": "app.js",
+                    "target": "const color = 'red';",
+                    "replacement": "const color = 'green';"
+                }),
+            })
+            .await;
+
+        assert!(!res.is_error, "{}", res.output);
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert!(after.contains("const color = 'green';"));
+        assert!(after.contains("console.log(color);"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
