@@ -280,17 +280,49 @@ impl ToolExecutor {
             .user_agent("ElectronHarness/1.0")
             .build()
             .map_err(|e| format!("http client error: {e}"))?;
-        let resp = client
-            .get("https://html.duckduckgo.com/html/")
-            .query(&[("q", query)])
+        let mut lines: Vec<String> = Vec::new();
+        if let Ok(resp) = client
+            .get("https://api.duckduckgo.com/")
+            .query(&[("q", query), ("format", "json"), ("no_html", "1")])
             .send()
             .await
-            .map_err(|e| format!("search request failed: {e}"))?;
-        let html = resp
-            .text()
+        {
+            if let Ok(val) = resp.json::<Value>().await {
+                if let Some(text) = val.get("AbstractText").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    let url = val.get("AbstractURL").and_then(Value::as_str).unwrap_or("");
+                    lines.push(format!("[DuckDuckGo]\n{text}\n{url}"));
+                }
+            }
+        }
+        if let Ok(resp) = client
+            .get("https://en.wikipedia.org/w/api.php")
+            .query(&[
+                ("action", "query"),
+                ("list", "search"),
+                ("srsearch", query),
+                ("format", "json"),
+                ("srlimit", "4"),
+            ])
+            .send()
             .await
-            .map_err(|e| format!("failed to read search body: {e}"))?;
-        Ok(strip_html_basic(&html).chars().take(6000).collect())
+        {
+            if let Ok(val) = resp.json::<Value>().await {
+                if let Some(arr) = val.pointer("/query/search").and_then(Value::as_array) {
+                    for h in arr.iter().take(4) {
+                        if let Some(title) = h.get("title").and_then(Value::as_str) {
+                            let snippet = strip_html_basic(h.get("snippet").and_then(Value::as_str).unwrap_or(""));
+                            let slug = title.replace(' ', "_");
+                            lines.push(format!("[Wikipedia] {title}\nhttps://en.wikipedia.org/wiki/{slug}\n{snippet}"));
+                        }
+                    }
+                }
+            }
+        }
+        if lines.is_empty() {
+            Ok("No public search results found. Try fetch_url with a specific URL.".to_string())
+        } else {
+            Ok(lines.join("\n\n").chars().take(6000).collect())
+        }
     }
 
     async fn fetch_url(&self, args: &Value) -> Result<String, String> {

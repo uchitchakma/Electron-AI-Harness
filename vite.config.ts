@@ -33,36 +33,6 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-function parseDdgResults(html: string, limit = 6): Array<{ title: string; url: string; snippet: string }> {
-  const results: Array<{ title: string; url: string; snippet: string }> = [];
-  const blockRe = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  const snippetRe = /<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
-  const snippets: string[] = [];
-  let sm: RegExpExecArray | null;
-  while ((sm = snippetRe.exec(html)) !== null) {
-    snippets.push(stripHtml(sm[1]));
-  }
-  let m: RegExpExecArray | null;
-  let i = 0;
-  while ((m = blockRe.exec(html)) !== null && results.length < limit) {
-    let href = m[1];
-    const uddg = href.match(/[?&]uddg=([^&]+)/);
-    if (uddg) {
-      try {
-        href = decodeURIComponent(uddg[1]);
-      } catch {
-        // keep original href
-      }
-    }
-    const title = stripHtml(m[2]);
-    if (title && /^https?:\/\//i.test(href)) {
-      results.push({ title, url: href, snippet: snippets[i] || "" });
-    }
-    i++;
-  }
-  return results;
-}
-
 function localAgentPlugin(): Plugin {
   return {
     name: "electron-local-agent-api",
@@ -164,31 +134,67 @@ function localAgentPlugin(): Plugin {
                 res.end(JSON.stringify({ is_error: true, output: "Missing query" }));
                 return;
               }
-              const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-              fetch(ddgUrl, {
-                headers: { "User-Agent": "Mozilla/5.0 (compatible; ElectronHarness/1.0)" },
-                signal: AbortSignal.timeout(12000),
-              })
-                .then(async (r) => {
-                  if (!r.ok) throw new Error(`Search HTTP ${r.status}`);
-                  const html = await r.text();
-                  const items = parseDdgResults(html, 6);
-                  const out =
-                    items.length > 0
-                      ? items
-                          .map((it, idx) => `${idx + 1}. ${it.title}\n   ${it.url}\n   ${it.snippet}`)
-                          .join("\n\n")
-                      : "No search results found.";
-                  res.end(JSON.stringify({ is_error: false, output: out }));
-                })
-                .catch((e) => {
+              const runSearch = async () => {
+                const lines: string[] = [];
+                const [ddgRes, wikiRes, hnRes] = await Promise.allSettled([
+                  fetch(
+                    `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1`,
+                    { signal: AbortSignal.timeout(8000) }
+                  ).then((r) => r.json()),
+                  fetch(
+                    `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=4`,
+                    {
+                      headers: { "User-Agent": "ElectronHarness/1.0" },
+                      signal: AbortSignal.timeout(8000),
+                    }
+                  ).then((r) => r.json()),
+                  fetch(
+                    `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&hitsPerPage=4`,
+                    { signal: AbortSignal.timeout(8000) }
+                  ).then((r) => r.json()),
+                ]);
+
+                if (ddgRes.status === "fulfilled" && ddgRes.value?.AbstractText) {
+                  lines.push(
+                    `[DuckDuckGo Summary]\n${ddgRes.value.AbstractText}\n${ddgRes.value.AbstractURL || ""}`.trim()
+                  );
+                }
+
+                if (wikiRes.status === "fulfilled") {
+                  const hits: Array<{ title?: string; snippet?: string }> =
+                    wikiRes.value?.query?.search ?? [];
+                  for (const h of hits.slice(0, 4)) {
+                    if (!h.title) continue;
+                    const url = `https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, "_"))}`;
+                    lines.push(`[Wikipedia] ${h.title}\n${url}\n${stripHtml(h.snippet || "")}`);
+                  }
+                }
+
+                if (hnRes.status === "fulfilled") {
+                  const hits: Array<{ title?: string; url?: string; objectID?: string }> =
+                    hnRes.value?.hits ?? [];
+                  for (const h of hits.slice(0, 4)) {
+                    if (!h.title) continue;
+                    const url =
+                      h.url || `https://news.ycombinator.com/item?id=${h.objectID || ""}`;
+                    lines.push(`[Web/HN] ${h.title}\n${url}`);
+                  }
+                }
+
+                return lines.length > 0
+                  ? lines.join("\n\n").slice(0, 7500)
+                  : "No public search results found. Try fetch_url with a specific URL.";
+              };
+              runSearch()
+                .then((out) => res.end(JSON.stringify({ is_error: false, output: out })))
+                .catch((e) =>
                   res.end(
                     JSON.stringify({
                       is_error: true,
                       output: e instanceof Error ? e.message : String(e),
                     })
-                  );
-                });
+                  )
+                );
               return;
             }
             if (name === "fetch_url") {
