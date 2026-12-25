@@ -6,6 +6,7 @@ import {
   AtSign,
   Building2,
   ChevronDown,
+  ChevronRight,
   Clock,
   Cpu,
   Folder,
@@ -129,6 +130,14 @@ export default function App() {
   });
   const [addingOrg, setAddingOrg] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
+  const [openSections, setOpenSections] = useState({
+    pinned: true,
+    orgs: true,
+    projects: true,
+    convs: true,
+  });
+  const toggleSection = (key: keyof typeof openSections) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const createOrgFromPresets = (orgName: string, presetIds: string[]) => {
     const newOrgId = uid();
     const builtTeams = presetIds
@@ -459,7 +468,19 @@ export default function App() {
           <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-0.5">
             {pinnedConvs.length > 0 && (
               <section>
-                <div className="mb-1 px-2 text-[11px] font-medium text-ink-subtle">Pinned</div>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("pinned")}
+                  className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                >
+                  {openSections.pinned ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>Pinned</span>
+                </button>
+                {openSections.pinned && (
                 <div className="space-y-0.5">
                   {pinnedConvs.map((conv) => (
                     <button
@@ -482,12 +503,24 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                )}
               </section>
             )}
 
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
-                <span className="text-[11px] font-medium text-ink-subtle">Organizations</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("orgs")}
+                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                >
+                  {openSections.orgs ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>Organizations</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setAddingOrg((v) => !v)}
@@ -499,6 +532,7 @@ export default function App() {
                 </button>
               </div>
 
+              {openSections.orgs && (
               <div className="space-y-0.5">
                 {orgs.map((org) => {
                   const isActiveOrg = view === "team" && org.id === activeOrgId;
@@ -529,11 +563,23 @@ export default function App() {
                   );
                 })}
               </div>
+              )}
             </section>
 
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
-                <span className="text-[11px] font-medium text-ink-subtle">Projects</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("projects")}
+                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                >
+                  {openSections.projects ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>Projects</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setAddingProject((v) => !v)}
@@ -544,6 +590,8 @@ export default function App() {
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
+              {openSections.projects && (
+              <>
               {addingProject && (
                 <form
                   onSubmit={(e) => {
@@ -614,11 +662,24 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              </>
+              )}
             </section>
 
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
-                <span className="text-[11px] font-medium text-ink-subtle">Conversations</span>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("convs")}
+                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                >
+                  {openSections.convs ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>Conversations</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleNewChat}
@@ -628,7 +689,7 @@ export default function App() {
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
-              {recentConvs.length === 0 ? (
+              {openSections.convs && (recentConvs.length === 0 ? (
                 <p className="px-2 py-1 text-xs text-ink-subtle">No conversations yet</p>
               ) : (
                 <div className="space-y-0.5">
@@ -653,7 +714,7 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-              )}
+              ))}
             </section>
           </div>
 
