@@ -5,6 +5,7 @@ An open-source, cross-platform AI agent harness built from scratch around **[Ele
 - **Model Repo (training, tokenizer, configs):** https://github.com/uchitchakma/electron
 - **Download Electron-300M `Q8_0` GGUF (`309 MB`):** https://www.kaggle.com/datasets/uchitchakma/electron-300m-gguf
 - **Docs & Training Story:** https://ucdreams.com/electron-ai/
+- **Harness Page:** https://ucdreams.com/electron-ai/harness/
 - **Live Browser Playground:** https://ucdreams.com/electron-ai/playground/
 
 ## Architecture
