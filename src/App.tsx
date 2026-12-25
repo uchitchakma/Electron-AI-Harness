@@ -33,11 +33,12 @@ import {
   type Message,
   type ModelProfile,
 } from "./types";
-import { isTauriRuntime, relativeTime, sendTurn, uid } from "./bridge";
+import { relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
 import { AutomationsView } from "./components/AutomationsView";
+import { RightPanel } from "./components/RightPanel";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
@@ -90,7 +91,7 @@ export default function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -732,34 +733,15 @@ export default function App() {
         )}
       </main>
 
-      {/* Optional Right Inspector */}
+      {/* Right Side Panel (Review, Open File, Terminal, Browser, Side Question, Skills, Plugins) */}
       {inspectorOpen && (
-        <aside className="hidden w-64 shrink-0 flex-col border-l border-line/80 bg-sidebar/70 p-4 lg:flex">
-          <h2 className="text-xs font-semibold text-ink-strong">Session</h2>
-          <div className="mt-4 space-y-4 text-xs">
-            <div>
-              <div className="text-[11px] text-ink-subtle">Runtime</div>
-              <div className="mt-0.5 text-ink-strong">
-                {isTauriRuntime() ? "Tauri 2 Desktop (Rust)" : "Browser Preview"}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-ink-subtle">Model</div>
-              <div className="mt-0.5 font-medium text-ink-strong">{activeModel.name}</div>
-              <div className="text-[11px] text-ink-muted">{activeModel.subtitle}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-ink-subtle">Workspace</div>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-ink">
-                {workspacePath}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-ink-subtle">Plugins active</div>
-              <div className="mt-0.5 text-ink-strong">{installedPlugins.length}</div>
-            </div>
-          </div>
-        </aside>
+        <RightPanel
+          activeModel={activeModel}
+          workspacePath={workspacePath}
+          installedPluginsCount={installedPlugins.length}
+          mode={mode}
+          onOpenPlugins={() => setView("plugins")}
+        />
       )}
 
       <SettingsModal
