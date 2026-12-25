@@ -105,6 +105,7 @@ export default function App() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const activeModel = models.find((m) => m.id === activeModelId) ?? BUNDLED_MODEL;
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
@@ -235,13 +236,18 @@ export default function App() {
     setBusy(true);
 
     const streamId = uid();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let lastPartial = "";
     try {
       const reply = await sendTurn({
         model: activeModel,
         workspacePath,
         history: nextHistory,
         mode,
+        signal: controller.signal,
         onToken: (partial) => {
+          lastPartial = partial;
           const draft: Message = {
             id: streamId,
             role: "assistant",
@@ -258,28 +264,36 @@ export default function App() {
         },
       });
 
+      const finalReply: Message =
+        controller.signal.aborted && lastPartial
+          ? { ...reply, id: streamId, content: lastPartial }
+          : reply;
+
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId
-            ? { ...c, messages: [...nextHistory, reply], updated_at: new Date().toISOString() }
+            ? { ...c, messages: [...nextHistory, finalReply], updated_at: new Date().toISOString() }
             : c
         )
       );
     } catch (err) {
-      const errorMsg: Message = {
-        id: uid(),
-        role: "assistant",
-        content: `Error: ${err instanceof Error ? err.message : String(err)}`,
-        created_at: new Date().toISOString(),
-      };
-      setConversations((prev) =>
-        prev.map((c) =>
-          c.id === convId
-            ? { ...c, messages: [...nextHistory, errorMsg], updated_at: new Date().toISOString() }
-            : c
-        )
-      );
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        const errorMsg: Message = {
+          id: uid(),
+          role: "assistant",
+          content: `Error: ${err instanceof Error ? err.message : String(err)}`,
+          created_at: new Date().toISOString(),
+        };
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? { ...c, messages: [...nextHistory, errorMsg], updated_at: new Date().toISOString() }
+              : c
+          )
+        );
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -822,7 +836,14 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={() => (busy ? setBusy(false) : void handleSend())}
+                      onClick={() => {
+                        if (busy) {
+                          abortRef.current?.abort();
+                          setBusy(false);
+                        } else {
+                          void handleSend();
+                        }
+                      }}
                       disabled={!busy && !input.trim()}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
                       aria-label={busy ? "Stop" : "Send"}

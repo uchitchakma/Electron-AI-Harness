@@ -37,8 +37,9 @@ export async function sendTurn(params: {
   history: Message[];
   mode: AgentMode;
   onToken?: (partial: string) => void;
+  signal?: AbortSignal;
 }): Promise<Message> {
-  const { model, workspacePath, history, mode, onToken } = params;
+  const { model, workspacePath, history, mode, onToken, signal } = params;
 
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
@@ -103,6 +104,7 @@ export async function sendTurn(params: {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal,
         body: JSON.stringify({
           prompt,
           n_predict: 512,
@@ -111,6 +113,7 @@ export async function sendTurn(params: {
           top_p: 0.92,
           repeat_penalty: 1.15,
           repeat_last_n: 64,
+          cache_prompt: true,
           stream: useStream,
           stop: ["<|end|>", "<|user|>"],
         }),
@@ -174,7 +177,16 @@ export async function sendTurn(params: {
         content: rawContent || "(empty response)",
         created_at: new Date().toISOString(),
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return {
+          id: uid(),
+          role: "assistant",
+          thought: "Generation stopped by user.",
+          content: "(stopped)",
+          created_at: new Date().toISOString(),
+        };
+      }
       // Fall through to helpful setup message if llama-server isn't running
     }
   }
