@@ -1,0 +1,16 @@
+# Dependencies & builds
+node_modules/
+dist/
+target/
+src-tauri/target/
+
+# Local models & secrets
+models/*.gguf
+*.gguf
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+*.log

@@ -1,0 +1,237 @@
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+use tokio::process::Command;
+
+use crate::types::{ToolCall, ToolDefinition, ToolResult};
+
+pub fn builtin_definitions() -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: "list_dir".to_string(),
+            description: "List files and directories inside a workspace-relative path.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Relative path from workspace root (defaults to '.')." }
+                }
+            }),
+        },
+        ToolDefinition {
+            name: "read_file".to_string(),
+            description: "Read a UTF-8 text file inside the workspace.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Workspace-relative file path." }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
+            name: "write_file".to_string(),
+            description: "Create or overwrite a UTF-8 text file inside the workspace.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Workspace-relative file path." },
+                    "content": { "type": "string", "description": "Full file contents to write." }
+                },
+                "required": ["path", "content"]
+            }),
+        },
+        ToolDefinition {
+            name: "run_command".to_string(),
+            description: "Execute a shell command with the workspace root as working directory.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "Shell command to run." }
+                },
+                "required": ["command"]
+            }),
+        },
+    ]
+}
+
+/// Executes built-in tools scoped safely to a single workspace root directory.
+pub struct ToolExecutor {
+    workspace_root: PathBuf,
+}
+
+impl ToolExecutor {
+    pub fn new(workspace_root: impl Into<PathBuf>) -> Self {
+        Self {
+            workspace_root: workspace_root.into(),
+        }
+    }
+
+    pub async fn execute(&self, call: &ToolCall) -> ToolResult {
+        let outcome = match call.name.as_str() {
+            "list_dir" => self.list_dir(&call.arguments).await,
+            "read_file" => self.read_file(&call.arguments).await,
+            "write_file" => self.write_file(&call.arguments).await,
+            "run_command" => self.run_command(&call.arguments).await,
+            other => Err(format!("unknown tool: {other}")),
+        };
+
+        match outcome {
+            Ok(output) => ToolResult {
+                tool_call_id: call.id.clone(),
+                name: call.name.clone(),
+                output,
+                is_error: false,
+            },
+            Err(err) => ToolResult {
+                tool_call_id: call.id.clone(),
+                name: call.name.clone(),
+                output: err,
+                is_error: true,
+            },
+        }
+    }
+
+    fn resolve_workspace_path(&self, raw: &str) -> Result<PathBuf, String> {
+        let trimmed = raw.trim();
+        let candidate = if trimmed.is_empty() || trimmed == "." {
+            self.workspace_root.clone()
+        } else {
+            let p = Path::new(trimmed);
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                self.workspace_root.join(p)
+            }
+        };
+
+        let root_canon = self
+            .workspace_root
+            .canonicalize()
+            .unwrap_or_else(|_| self.workspace_root.clone());
+
+        let normalized = candidate
+            .canonicalize()
+            .unwrap_or_else(|_| normalize_lexical(&candidate));
+
+        if !normalized.starts_with(&root_canon) {
+            return Err(format!(
+                "path escapes workspace root: {}",
+                candidate.display()
+            ));
+        }
+
+        Ok(normalized)
+    }
+
+    async fn list_dir(&self, args: &Value) -> Result<String, String> {
+        let rel = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        let target = self.resolve_workspace_path(rel)?;
+        let mut entries = tokio::fs::read_dir(&target)
+            .await
+            .map_err(|e| format!("failed to read directory: {e}"))?;
+
+        let mut names = Vec::new();
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|e| format!("failed to iterate directory: {e}"))?
+        {
+            let file_type = entry
+                .file_type()
+                .await
+                .map_err(|e| format!("failed to inspect entry: {e}"))?;
+            let suffix = if file_type.is_dir() { "/" } else { "" };
+            names.push(format!("{}{}", entry.file_name().to_string_lossy(), suffix));
+        }
+        names.sort();
+        Ok(names.join("\n"))
+    }
+
+    async fn read_file(&self, args: &Value) -> Result<String, String> {
+        let rel = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'path'".to_string())?;
+        let target = self.resolve_workspace_path(rel)?;
+        tokio::fs::read_to_string(&target)
+            .await
+            .map_err(|e| format!("failed to read '{}': {e}", target.display()))
+    }
+
+    async fn write_file(&self, args: &Value) -> Result<String, String> {
+        let rel = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'path'".to_string())?;
+        let content = args
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'content'".to_string())?;
+        let target = self.resolve_workspace_path(rel)?;
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| format!("failed to create parent directory: {e}"))?;
+        }
+        tokio::fs::write(&target, content)
+            .await
+            .map_err(|e| format!("failed to write '{}': {e}", target.display()))?;
+        Ok(format!("Wrote {} bytes to {rel}", content.len()))
+    }
+
+    async fn run_command(&self, args: &Value) -> Result<String, String> {
+        let cmd = args
+            .get("command")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'command'".to_string())?;
+
+        #[cfg(target_os = "windows")]
+        let output = Command::new("cmd")
+            .args(["/C", cmd])
+            .current_dir(&self.workspace_root)
+            .output()
+            .await
+            .map_err(|e| format!("failed to execute command: {e}"))?;
+
+        #[cfg(not(target_os = "windows"))]
+        let output = Command::new("sh")
+            .args(["-c", cmd])
+            .current_dir(&self.workspace_root)
+            .output()
+            .await
+            .map_err(|e| format!("failed to execute command: {e}"))?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let combined = match (stdout.is_empty(), stderr.is_empty()) {
+            (true, true) => "(no output)".to_string(),
+            (false, true) => stdout.to_string(),
+            (true, false) => stderr.to_string(),
+            (false, false) => format!("{stdout}\n{stderr}"),
+        };
+
+        if output.status.success() {
+            Ok(combined)
+        } else {
+            Err(format!(
+                "exit status {:?}:\n{combined}",
+                output.status.code()
+            ))
+        }
+    }
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
