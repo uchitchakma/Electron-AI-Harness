@@ -6,7 +6,7 @@ pub mod types;
 
 pub use agent::AgentRunner;
 pub use provider::{build_provider, LocalGgufProvider, ModelProvider, OpenAiCompatProvider, ProviderError};
-pub use skills::{load_workspace_context, SkillDoc};
+pub use skills::{builtin_skills, load_workspace_context, SkillDoc};
 pub use tools::{builtin_definitions, ToolExecutor};
 pub use types::{
     AgentEvent, CompletionResponse, Message, ModelProfile, ProviderKind, Role, ToolCall,

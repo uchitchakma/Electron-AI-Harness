@@ -7,9 +7,30 @@ pub struct SkillDoc {
     pub content: String,
 }
 
+/// Built-in lightweight skills bundled with Electron AI Harness (small-model friendly).
+pub fn builtin_skills() -> Vec<SkillDoc> {
+    vec![
+        SkillDoc {
+            name: "coding-basics".into(),
+            content: include_str!("../../../skills/coding-basics.md").trim().into(),
+        },
+        SkillDoc {
+            name: "web-ui".into(),
+            content: include_str!("../../../skills/web-ui.md").trim().into(),
+        },
+        SkillDoc {
+            name: "debugging".into(),
+            content: include_str!("../../../skills/debugging.md").trim().into(),
+        },
+        SkillDoc {
+            name: "agent-tools".into(),
+            content: include_str!("../../../skills/agent-tools.md").trim().into(),
+        },
+    ]
+}
+
 /// Loads markdown skills from `<workspace>/.electron/skills/*.md` and optional
-/// `<workspace>/.electron/lessons.md` so Electron AI can apply instant workspace memory
-/// without retraining weights.
+/// `<workspace>/.electron/lessons.md`, plus optional built-in skills if budget permits.
 pub fn load_workspace_context(workspace_root: &Path, max_chars: usize) -> Option<String> {
     let base = workspace_root.join(".electron");
     let mut parts: Vec<String> = Vec::new();
@@ -104,5 +125,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         assert!(load_workspace_context(&dir, 500).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn builtin_skills_are_embedded_and_compact() {
+        let skills = builtin_skills();
+        assert_eq!(skills.len(), 4);
+        for s in skills {
+            assert!(!s.content.is_empty());
+            assert!(s.content.len() < 600, "skill {} too large for 300M ctx", s.name);
+        }
     }
 }
