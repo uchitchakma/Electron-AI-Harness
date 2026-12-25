@@ -5,6 +5,7 @@ import {
   Briefcase,
   Cpu,
   Globe,
+  KeyRound,
   Keyboard,
   Mic,
   Monitor,
@@ -38,11 +39,23 @@ export type SettingsTab =
   | "voice"
   | "shortcuts"
   | "notifications"
+  | "providers"
   | "models"
   | "usage"
   | "permissions"
   | "browser"
   | "environments";
+
+const PROVIDER_DEFS = [
+  { id: "opencode", name: "OpenCode Zen", baseUrl: "https://opencode.ai/zen/v1", placeholder: "oc_sk_..." },
+  { id: "groq", name: "Groq", baseUrl: "https://api.groq.com/openai/v1", placeholder: "gsk_..." },
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", placeholder: "sk-or-..." },
+  { id: "gemini", name: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", placeholder: "AIza..." },
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", placeholder: "sk-..." },
+  { id: "ollama", name: "Ollama (Local)", baseUrl: "http://localhost:11434/v1", placeholder: "No key required" },
+] as const;
+
+const STORAGE_PROVIDER_KEYS = "eai_harness_provider_keys_v1";
 
 interface SettingsModalProps {
   open: boolean;
@@ -76,6 +89,7 @@ const NAV_GROUPS: Array<{
   {
     label: "AGENT",
     items: [
+      { id: "providers", label: "Providers", icon: KeyRound },
       { id: "models", label: "Models", icon: Sparkles },
       { id: "usage", label: "Usage", icon: Activity },
       { id: "permissions", label: "Permissions", icon: Shield },
@@ -169,6 +183,94 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKey, setApiKey] = useState("");
   const [fetchingFree, setFetchingFree] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string | null>(null);
+  const [providerKeys, setProviderKeys] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_PROVIDER_KEYS);
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [providerStatus, setProviderStatus] = useState<Record<string, string>>({});
+  const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
+
+  const updateProviderKey = (id: string, value: string) => {
+    setProviderKeys((prev) => {
+      const next = { ...prev, [id]: value };
+      try {
+        localStorage.setItem(STORAGE_PROVIDER_KEYS, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    if (id === "gemini") onUpdateSettings({ geminiApiKey: value });
+  };
+
+  const handleLoadProviderModels = async (prov: (typeof PROVIDER_DEFS)[number], onlyFree: boolean) => {
+    const key = (providerKeys[prov.id] ?? "").trim();
+    setLoadingProvider(prov.id);
+    setProviderStatus((prev) => ({ ...prev, [prov.id]: "Fetching…" }));
+    try {
+      const headers: Record<string, string> = {};
+      if (key) headers.Authorization = `Bearer ${key}`;
+      const res = await fetch(`${prov.baseUrl}/models`, { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =
+        Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+
+      const picked = onlyFree
+        ? rawList.filter((m) => {
+            const id = (m.id ?? "").toLowerCase();
+            return (
+              id.includes("free") ||
+              id === "big-pickle" ||
+              String(m.pricing?.prompt ?? "") === "0"
+            );
+          })
+        : rawList.slice(0, 12);
+
+      const finalList = picked.length > 0 ? picked : rawList.slice(0, 6);
+      const existing = new Set(models.map((m) => `${m.base_url}::${m.model_id}`));
+      let added = 0;
+      let firstId: string | null = null;
+
+      for (const m of finalList) {
+        const mid = (m.id ?? "").trim();
+        if (!mid || existing.has(`${prov.baseUrl}::${mid}`)) continue;
+        const newId = uid();
+        onAddModel({
+          id: newId,
+          name: (m.name || mid).trim(),
+          subtitle: `${onlyFree && picked.length > 0 ? "Free · " : ""}${prov.name}`,
+          kind: "open_ai_compat",
+          base_url: prov.baseUrl,
+          model_id: mid,
+          api_key: key || undefined,
+          bundled: false,
+          context_length: 32768,
+        });
+        if (!firstId) firstId = newId;
+        added++;
+      }
+      if (firstId) onSelectModel(firstId);
+      setProviderStatus((prev) => ({
+        ...prev,
+        [prov.id]:
+          added > 0
+            ? `Added ${added} model${added === 1 ? "" : "s"} (${rawList.length} available).`
+            : `Already synced (${rawList.length} available).`,
+      }));
+    } catch (err) {
+      setProviderStatus((prev) => ({
+        ...prev,
+        [prov.id]: `Error: ${err instanceof Error ? err.message : String(err)}`,
+      }));
+    } finally {
+      setLoadingProvider(null);
+    }
+  };
 
   React.useEffect(() => {
     if (open) setTab(initialTab);
@@ -642,6 +744,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </section>
               </>
+            )}
+
+            {tab === "providers" && (
+              <section className="space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink-strong">API Providers</h3>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Save API keys locally in your browser and load available free models in one click.
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  {PROVIDER_DEFS.map((prov) => {
+                    const keyVal = providerKeys[prov.id] ?? "";
+                    const status = providerStatus[prov.id];
+                    const hasKey = keyVal.trim().length > 0 || prov.id === "ollama";
+                    return (
+                      <div
+                        key={prov.id}
+                        className="space-y-2 rounded-xl border border-line bg-card/70 p-4"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2 text-sm font-medium text-ink-strong">
+                              <span>{prov.name}</span>
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  hasKey ? "bg-accent" : "bg-line"
+                                }`}
+                              />
+                            </div>
+                            <div className="font-mono text-[10px] text-ink-subtle">{prov.baseUrl}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={loadingProvider === prov.id || !hasKey}
+                              onClick={() => void handleLoadProviderModels(prov, true)}
+                              className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
+                            >
+                              {loadingProvider === prov.id ? "Loading…" : "Load Free Models"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={loadingProvider === prov.id || !hasKey}
+                              onClick={() => void handleLoadProviderModels(prov, false)}
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
+                            >
+                              Load Top 12
+                            </button>
+                          </div>
+                        </div>
+                        {prov.id !== "ollama" && (
+                          <input
+                            type="password"
+                            value={keyVal}
+                            onChange={(e) => updateProviderKey(prov.id, e.target.value)}
+                            placeholder={prov.placeholder}
+                            className="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                          />
+                        )}
+                        {status && <p className="text-[11px] text-ink-muted">{status}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             )}
 
             {tab === "models" && (
