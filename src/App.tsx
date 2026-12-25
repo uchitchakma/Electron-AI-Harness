@@ -543,18 +543,30 @@ export default function App() {
                 prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a))
               )
             }
-            onAdd={() =>
+            onCreate={({ name, schedule, prompt }) =>
               setAutomations((prev) => [
                 {
                   id: uid(),
-                  name: "Custom check",
-                  schedule: "Daily at 10:00 AM",
-                  prompt: "Inspect recent changes and report anything noteworthy.",
+                  name,
+                  schedule,
+                  prompt,
                   enabled: true,
                   lastRun: "Never",
                 },
                 ...prev,
               ])
+            }
+            onRunNow={(item) => {
+              setAutomations((prev) =>
+                prev.map((a) =>
+                  a.id === item.id ? { ...a, lastRun: "Just now" } : a
+                )
+              );
+              setActiveConvId(null);
+              void handleSend(item.prompt);
+            }}
+            onDelete={(id) =>
+              setAutomations((prev) => prev.filter((a) => a.id !== id))
             }
           />
         ) : (
