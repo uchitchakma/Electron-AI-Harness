@@ -140,6 +140,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api\/llama/, ""),
       },
+      "/api/opencode": {
+        target: "https://opencode.ai/zen/v1",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/opencode/, ""),
+      },
     },
   },
   build: {

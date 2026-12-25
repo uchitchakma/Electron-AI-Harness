@@ -31,7 +31,7 @@ import {
   type ProviderKind,
   type ThemeMode,
 } from "../types";
-import { uid } from "../bridge";
+import { resolveApiBaseUrl, uid } from "../bridge";
 
 export type SettingsTab =
   | "general"
@@ -214,7 +214,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const headers: Record<string, string> = {};
       if (key) headers.Authorization = `Bearer ${key}`;
-      const res = await fetch(`${prov.baseUrl}/models`, { headers });
+      const res = await fetch(`${resolveApiBaseUrl(prov.baseUrl)}/models`, { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =
@@ -323,7 +323,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const headers: Record<string, string> = {};
       if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
-      const res = await fetch(`${cleanBase}/models`, { headers });
+      const res = await fetch(`${resolveApiBaseUrl(cleanBase)}/models`, { headers });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =

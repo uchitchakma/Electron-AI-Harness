@@ -12,6 +12,18 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__?.invoke);
 }
 
+/**
+ * In browser dev mode, route CORS-restricted providers (like OpenCode Zen)
+ * through the local Vite dev proxy. In Tauri desktop builds, call directly.
+ */
+export function resolveApiBaseUrl(baseUrl: string): string {
+  const clean = baseUrl.trim().replace(/\/+$/, "");
+  if (!isTauriRuntime() && /^https:\/\/opencode\.ai\/zen\/v1$/i.test(clean)) {
+    return "/api/opencode";
+  }
+  return clean;
+}
+
 export function uid(): string {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -52,7 +64,7 @@ export async function sendTurn(params: {
   }
 
   if (model.kind === "open_ai_compat" && model.base_url?.trim()) {
-    const endpoint = `${model.base_url.trim().replace(/\/+$/, "")}/chat/completions`;
+    const endpoint = `${resolveApiBaseUrl(model.base_url)}/chat/completions`;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (model.api_key?.trim()) {
       headers.Authorization = `Bearer ${model.api_key.trim()}`;
