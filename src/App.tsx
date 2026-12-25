@@ -103,22 +103,38 @@ export default function App() {
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
   const projectLabel = useMemo(() => projectNameFromPath(workspacePath), [workspacePath]);
 
-  // Apply live theme CSS variables
+  // Apply live theme CSS variables (with contrast guard so light/dark never clash)
   useEffect(() => {
     const preset =
       THEME_PRESETS.find((p) => p.id === settings.presetId) ?? THEME_PRESETS[0];
+    const isLight = (hex: string) => {
+      const m = hex.trim().match(/^#?([0-9a-f]{6})$/i);
+      if (!m) return preset.mode === "light";
+      const n = parseInt(m[1], 16);
+      const r = (n >> 16) & 255;
+      const g = (n >> 8) & 255;
+      const b = n & 255;
+      return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+    };
+    const presetIsLight = preset.mode === "light";
+    const bgCandidate = settings.customBg?.trim() || "";
+    const fgCandidate = settings.customFg?.trim() || "";
+    const bg = bgCandidate && isLight(bgCandidate) === presetIsLight ? bgCandidate : preset.bg;
+    const fg = fgCandidate && isLight(fgCandidate) !== presetIsLight ? fgCandidate : preset.fg;
+    const accent = settings.customAccent?.trim() || preset.accent;
+
     const root = document.documentElement;
-    root.style.setProperty("--bg", settings.customBg || preset.bg);
+    root.style.setProperty("--bg", bg);
     root.style.setProperty("--bg-sidebar", preset.sidebar);
     root.style.setProperty("--bg-card", preset.card);
     root.style.setProperty("--border", preset.border);
-    root.style.setProperty("--fg", settings.customFg || preset.fg);
+    root.style.setProperty("--fg", fg);
     root.style.setProperty("--fg-strong", preset.fgStrong);
     root.style.setProperty("--fg-muted", preset.fgMuted);
     root.style.setProperty("--fg-subtle", preset.fgSubtle);
-    root.style.setProperty("--accent", settings.customAccent || preset.accent);
+    root.style.setProperty("--accent", accent);
     root.style.setProperty("--accent-fg", preset.accentFg);
-    root.style.setProperty("--accent-soft", `${settings.customAccent || preset.accent}1f`);
+    root.style.setProperty("--accent-soft", `${accent}1f`);
     root.style.setProperty("--font-size-base", `${settings.fontSize}px`);
   }, [settings]);
 

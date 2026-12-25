@@ -164,9 +164,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontFamily: "Inter",
   fontSize: 14,
   presetId: "everforest",
-  customBg: "#F8F0DC",
-  customFg: "#5C6A72",
-  customAccent: "#4E7525",
+  customBg: "",
+  customFg: "",
+  customAccent: "",
   geminiApiKey: "",
   permissionLevel: "turbo",
 };

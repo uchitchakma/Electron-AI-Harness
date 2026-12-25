@@ -214,9 +214,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings({
       presetId: preset.id,
       themeMode: preset.mode,
-      customBg: preset.bg,
-      customFg: preset.fg,
-      customAccent: preset.accent,
+      customBg: "",
+      customFg: "",
+      customAccent: "",
     });
   };
 
@@ -490,9 +490,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             ...(preset
                               ? {
                                   presetId: preset.id,
-                                  customBg: preset.bg,
-                                  customFg: preset.fg,
-                                  customAccent: preset.accent,
+                                  customBg: "",
+                                  customFg: "",
+                                  customAccent: "",
                                 }
                               : {}),
                           });
