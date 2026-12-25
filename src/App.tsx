@@ -24,12 +24,14 @@ import {
   Sparkles,
   Square,
   SquarePen,
+  X,
 } from "lucide-react";
 import {
   BUNDLED_MODEL,
   DEFAULT_AUTOMATIONS,
   DEFAULT_ORGANIZATIONS,
   DEFAULT_SETTINGS,
+  TEAM_PRESETS,
   THEME_PRESETS,
   type AgentMode,
   type AppSettings,
@@ -127,6 +129,43 @@ export default function App() {
   });
   const [addingOrg, setAddingOrg] = useState(false);
   const [newOrgName, setNewOrgName] = useState("");
+  const createOrgFromPresets = (orgName: string, presetIds: string[]) => {
+    const newOrgId = uid();
+    const builtTeams = presetIds
+      .map((pid) => TEAM_PRESETS.find((p) => p.id === pid))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      .map((p) => {
+        const tid = uid();
+        return {
+          id: tid,
+          name: p.name,
+          preset: p.id,
+          connectedTeams: [] as string[],
+          members: p.members.map((m) => ({
+            ...m,
+            id: `${tid}-${m.id}`,
+            connectedTo: m.connectedTo.map((cid) => `${tid}-${cid}`),
+          })),
+        };
+      });
+    const firstTeamId = builtTeams[0]?.id ?? "";
+    const withLinks = builtTeams.map((t, idx) => ({
+      ...t,
+      connectedTeams: idx === 0 ? builtTeams.slice(1).map((x) => x.id) : [firstTeamId],
+    }));
+    const created: Organization = {
+      id: newOrgId,
+      name: orgName,
+      mainAgentId: withLinks[0]?.members[0]?.id ?? null,
+      teams: withLinks,
+    };
+    setOrgs((prev) => [...prev, created]);
+    setActiveOrgId(newOrgId);
+    setActiveTeamId(firstTeamId);
+    setNewOrgName("");
+    setAddingOrg(false);
+    setView("team");
+  };
   const [teamMessages, setTeamMessages] = useState<TeamMessage[]>(() =>
     loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
   );
@@ -453,72 +492,6 @@ export default function App() {
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
-
-              {addingOrg && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const n = newOrgName.trim();
-                    if (!n) return;
-                    const newOrgId = uid();
-                    const execTeamId = uid();
-                    const ceoId = uid();
-                    const created: Organization = {
-                      id: newOrgId,
-                      name: n,
-                      mainAgentId: ceoId,
-                      teams: [
-                        {
-                          id: execTeamId,
-                          name: "Executive",
-                          preset: "executive",
-                          connectedTeams: [],
-                          members: [
-                            {
-                              id: ceoId,
-                              name: "Aria",
-                              role: "CEO",
-                              goal: `Coordinate all teams and goals for ${n}.`,
-                              enabled: true,
-                              connectedTo: [],
-                            },
-                          ],
-                        },
-                      ],
-                    };
-                    setOrgs((prev) => [...prev, created]);
-                    setActiveOrgId(newOrgId);
-                    setActiveTeamId(execTeamId);
-                    setNewOrgName("");
-                    setAddingOrg(false);
-                    setView("team");
-                  }}
-                  className="mb-1.5 space-y-1.5 rounded-lg border border-line bg-card/80 p-2"
-                >
-                  <input
-                    value={newOrgName}
-                    onChange={(e) => setNewOrgName(e.target.value)}
-                    placeholder="Organization name"
-                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 text-[11px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-                    autoFocus
-                  />
-                  <div className="flex justify-end gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setAddingOrg(false)}
-                      className="rounded px-2 py-0.5 text-[10px] text-ink-muted hover:bg-hover"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="rounded bg-accent px-2 py-0.5 text-[10px] font-medium text-accent-fg"
-                    >
-                      Create
-                    </button>
-                  </div>
-                </form>
-              )}
 
               <div className="space-y-0.5">
                 {orgs.map((org) => {
@@ -1137,6 +1110,84 @@ export default function App() {
           mode={mode}
           onOpenPlugins={() => setView("plugins")}
         />
+      )}
+
+      {addingOrg && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setAddingOrg(false)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-ink-strong">
+                <Building2 className="h-4 w-4 text-accent" />
+                Create Organization
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddingOrg(false)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const n = newOrgName.trim();
+                  if (!n) return;
+                  createOrgFromPresets(n, ["executive"]);
+                }}
+                className="space-y-2.5"
+              >
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-ink-muted">Custom Organization</span>
+                  <input
+                    value={newOrgName}
+                    onChange={(e) => setNewOrgName(e.target.value)}
+                    placeholder="e.g. Acme Labs"
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                    autoFocus
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={!newOrgName.trim()}
+                  className="w-full rounded-lg bg-accent px-3 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
+                >
+                  Create Custom Organization
+                </button>
+              </form>
+
+              <div className="space-y-2 border-t border-line pt-4">
+                <div className="text-[11px] font-semibold text-ink-muted">Or start from a Preset</div>
+                <div className="grid gap-2">
+                  {[
+                    { name: "Startup HQ", desc: "Executive · Tech Team · Marketing", presets: ["executive", "tech", "marketing"] },
+                    { name: "AI Agency", desc: "Executive · Tech Team · SEO · Marketing", presets: ["executive", "tech", "seo", "marketing"] },
+                    { name: "Tech Studio", desc: "Executive · Tech Team", presets: ["executive", "tech"] },
+                  ].map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => createOrgFromPresets(newOrgName.trim() || p.name, p.presets)}
+                      className="flex flex-col items-start rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-left transition hover:border-accent"
+                    >
+                      <span className="text-xs font-semibold text-ink-strong">{p.name}</span>
+                      <span className="text-[11px] text-ink-muted">{p.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       <SettingsModal
