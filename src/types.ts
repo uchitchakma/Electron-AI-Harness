@@ -42,6 +42,7 @@ export interface Conversation {
   id: string;
   title: string;
   project: string;
+  projectPath?: string;
   messages: Message[];
   updated_at: string;
   pinned?: boolean;

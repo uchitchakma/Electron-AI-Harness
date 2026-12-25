@@ -306,6 +306,7 @@ export default function App() {
         id: convId,
         title: text.slice(0, 40),
         project: projectLabel,
+        projectPath: workspacePath,
         messages: [userMsg],
         updated_at: new Date().toISOString(),
       };
@@ -404,8 +405,12 @@ export default function App() {
     }
   };
 
-  const pinnedConvs = conversations.filter((c) => c.pinned);
-  const recentConvs = conversations.filter((c) => !c.pinned);
+  const defaultProjectPath = projects[0]?.path ?? ".";
+  const projectConvs = conversations.filter(
+    (c) => (c.projectPath ?? defaultProjectPath) === workspacePath
+  );
+  const pinnedConvs = projectConvs.filter((c) => c.pinned);
+  const recentConvs = projectConvs.filter((c) => !c.pinned);
 
   return (
     <div className="flex h-full w-full bg-canvas text-ink">
@@ -589,7 +594,14 @@ export default function App() {
                   <button
                     key={proj.id}
                     type="button"
-                    onClick={() => setWorkspacePath(proj.path)}
+                    onClick={() => {
+                      setWorkspacePath(proj.path);
+                      const firstInProj = conversations.find(
+                        (c) => (c.projectPath ?? defaultProjectPath) === proj.path
+                      );
+                      setActiveConvId(firstInProj?.id ?? null);
+                      setView("chat");
+                    }}
                     title={proj.path}
                     className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
                       proj.path === workspacePath
