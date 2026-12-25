@@ -231,6 +231,43 @@ export default function App() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const composerLeftMenuRef = useRef<HTMLDivElement>(null);
+  const composerRightMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!modelMenuOpen && !attachMenuOpen && !modeMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        (modelMenuOpen || attachMenuOpen) &&
+        composerLeftMenuRef.current &&
+        !composerLeftMenuRef.current.contains(target)
+      ) {
+        setModelMenuOpen(false);
+        setAttachMenuOpen(false);
+      }
+      if (
+        modeMenuOpen &&
+        composerRightMenuRef.current &&
+        !composerRightMenuRef.current.contains(target)
+      ) {
+        setModeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setModelMenuOpen(false);
+        setAttachMenuOpen(false);
+        setModeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [modelMenuOpen, attachMenuOpen, modeMenuOpen]);
 
   const activeModel = models.find((m) => m.id === activeModelId) ?? BUNDLED_MODEL;
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
@@ -968,7 +1005,7 @@ export default function App() {
 
                 <div className="mt-2.5 flex items-center justify-between gap-2">
                   {/* Left: + attach & model selector */}
-                  <div className="relative flex items-center gap-1">
+                  <div ref={composerLeftMenuRef} className="relative flex items-center gap-1">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -1157,7 +1194,7 @@ export default function App() {
                   </div>
 
                   {/* Right: Mode selector, mic, circular send button */}
-                  <div className="relative flex items-center gap-1.5">
+                  <div ref={composerRightMenuRef} className="relative flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
