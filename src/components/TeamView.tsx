@@ -35,6 +35,7 @@ interface TeamViewProps {
   onDeleteOrg: () => void;
   onAddMessage: (msg: TeamMessage) => void;
   onClearMessages: () => void;
+  initialSubView?: "chat" | "manage";
 }
 
 export const TeamView: React.FC<TeamViewProps> = ({
@@ -50,7 +51,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
   onDeleteOrg,
   onAddMessage,
   onClearMessages,
+  initialSubView = "chat",
 }) => {
+  const [subView, setSubView] = useState<"chat" | "manage">(initialSubView);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
   const [creatingAgent, setCreatingAgent] = useState(false);
   const [name, setName] = useState("");
@@ -226,9 +229,122 @@ export const TeamView: React.FC<TeamViewProps> = ({
     }
   };
 
+  if (subView === "chat") {
+    return (
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Clean Org Chat Header */}
+        <div className="flex items-center justify-between gap-4 border-b border-line/80 px-6 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <Building2 className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-ink-strong">{organization.name}</div>
+              <div className="text-[11px] text-ink-muted">
+                Talking to{" "}
+                <strong className="text-ink-strong">
+                  {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Team"}
+                </strong>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearMessages}
+                className="rounded-lg px-2.5 py-1.5 text-xs text-ink-muted hover:bg-hover hover:text-ink-strong"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSubView("manage")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
+            >
+              <Users className="h-3.5 w-3.5" />
+              Manage Team
+            </button>
+          </div>
+        </div>
+
+        {/* Normal Chat Stream */}
+        <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="mx-auto max-w-3xl space-y-4">
+            {messages.length === 0 ? (
+              <div className="flex flex-col items-center justify-center pt-20 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent">
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <h2 className="text-lg font-semibold text-ink-strong">
+                  Chat with {mainEntry ? mainEntry.member.name : organization.name}
+                </h2>
+                <p className="mt-1 max-w-sm text-xs text-ink-muted">
+                  Send a goal to {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "your main agent"}. Click{" "}
+                  <strong>Manage Team</strong> above to add teams or agents.
+                </p>
+              </div>
+            ) : (
+              messages.map((m) =>
+                m.memberId === "user" ? (
+                  <div key={m.id} className="flex justify-end">
+                    <div className="max-w-[78%] rounded-2xl border border-line bg-card/95 px-4 py-2.5 text-[14px] text-ink-strong shadow-sm">
+                      {m.content}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={m.id} className="space-y-1">
+                    <div className="text-[11px] font-medium text-ink-muted">
+                      <span className="font-semibold text-ink-strong">{m.memberName}</span>{" "}
+                      <span className="text-accent">· {m.memberRole}</span>
+                      <span className="ml-2 text-ink-subtle">{relativeTime(m.created_at)}</span>
+                    </div>
+                    <div className="text-[14px] leading-relaxed text-ink-strong">{m.content}</div>
+                  </div>
+                )
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Clean Chat Composer */}
+        <form onSubmit={handleRunRound} className="px-6 pb-5 pt-2">
+          <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-line bg-card/95 px-4 py-2.5 shadow-sm">
+            <input
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder={`Message ${mainEntry ? mainEntry.member.name : organization.name}…`}
+              className="flex-1 bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={running || !topic.trim() || members.every((m) => !m.enabled)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
+              aria-label="Send message"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 overflow-y-auto px-8 py-7">
       <div className="mx-auto max-w-4xl space-y-6">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setSubView("chat")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+          >
+            ← Back to Chat
+          </button>
+          <span className="text-xs text-ink-muted">Managing <strong>{organization.name}</strong></span>
+        </div>
+
         {/* Org Header + Main Agent */}
         <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
