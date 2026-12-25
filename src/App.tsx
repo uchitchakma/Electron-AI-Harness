@@ -1167,20 +1167,25 @@ export default function App() {
 
               <div className="space-y-2 border-t border-line pt-4">
                 <div className="text-[11px] font-semibold text-ink-muted">Or start from a Preset</div>
-                <div className="grid gap-2">
+                <div className="grid max-h-60 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
                   {[
+                    { name: "SEO Agency", desc: "Executive · SEO · Marketing", presets: ["executive", "seo", "marketing"] },
+                    { name: "Marketing Agency", desc: "Executive · Marketing · SEO", presets: ["executive", "marketing", "seo"] },
                     { name: "Startup HQ", desc: "Executive · Tech Team · Marketing", presets: ["executive", "tech", "marketing"] },
-                    { name: "AI Agency", desc: "Executive · Tech Team · SEO · Marketing", presets: ["executive", "tech", "seo", "marketing"] },
+                    { name: "AI Agency", desc: "Executive · Tech · SEO · Marketing", presets: ["executive", "tech", "seo", "marketing"] },
                     { name: "Tech Studio", desc: "Executive · Tech Team", presets: ["executive", "tech"] },
+                    { name: "Content Studio", desc: "SEO · Marketing", presets: ["seo", "marketing"] },
+                    { name: "SaaS Product", desc: "Executive · Tech · Marketing · SEO", presets: ["executive", "tech", "marketing", "seo"] },
+                    { name: "E-Commerce Brand", desc: "Executive · Marketing · SEO", presets: ["executive", "marketing", "seo"] },
                   ].map((p) => (
                     <button
                       key={p.name}
                       type="button"
                       onClick={() => createOrgFromPresets(newOrgName.trim() || p.name, p.presets)}
-                      className="flex flex-col items-start rounded-xl border border-line bg-canvas px-3.5 py-2.5 text-left transition hover:border-accent"
+                      className="flex flex-col items-start rounded-xl border border-line bg-canvas px-3 py-2 text-left transition hover:border-accent"
                     >
                       <span className="text-xs font-semibold text-ink-strong">{p.name}</span>
-                      <span className="text-[11px] text-ink-muted">{p.desc}</span>
+                      <span className="text-[10px] text-ink-muted">{p.desc}</span>
                     </button>
                   ))}
                 </div>
