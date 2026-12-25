@@ -18,6 +18,51 @@ function resolveSafe(workspaceRoot: string, rawPath: string): string {
   return resolved;
 }
 
+function stripHtml(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parseDdgResults(html: string, limit = 6): Array<{ title: string; url: string; snippet: string }> {
+  const results: Array<{ title: string; url: string; snippet: string }> = [];
+  const blockRe = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const snippetRe = /<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+  const snippets: string[] = [];
+  let sm: RegExpExecArray | null;
+  while ((sm = snippetRe.exec(html)) !== null) {
+    snippets.push(stripHtml(sm[1]));
+  }
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = blockRe.exec(html)) !== null && results.length < limit) {
+    let href = m[1];
+    const uddg = href.match(/[?&]uddg=([^&]+)/);
+    if (uddg) {
+      try {
+        href = decodeURIComponent(uddg[1]);
+      } catch {
+        // keep original href
+      }
+    }
+    const title = stripHtml(m[2]);
+    if (title && /^https?:\/\//i.test(href)) {
+      results.push({ title, url: href, snippet: snippets[i] || "" });
+    }
+    i++;
+  }
+  return results;
+}
+
 function localAgentPlugin(): Plugin {
   return {
     name: "electron-local-agent-api",
@@ -111,6 +156,66 @@ function localAgentPlugin(): Plugin {
                   );
                 }
               });
+              return;
+            }
+            if (name === "web_search") {
+              const query = String(args.query ?? "").trim();
+              if (!query) {
+                res.end(JSON.stringify({ is_error: true, output: "Missing query" }));
+                return;
+              }
+              const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+              fetch(ddgUrl, {
+                headers: { "User-Agent": "Mozilla/5.0 (compatible; ElectronHarness/1.0)" },
+                signal: AbortSignal.timeout(12000),
+              })
+                .then(async (r) => {
+                  if (!r.ok) throw new Error(`Search HTTP ${r.status}`);
+                  const html = await r.text();
+                  const items = parseDdgResults(html, 6);
+                  const out =
+                    items.length > 0
+                      ? items
+                          .map((it, idx) => `${idx + 1}. ${it.title}\n   ${it.url}\n   ${it.snippet}`)
+                          .join("\n\n")
+                      : "No search results found.";
+                  res.end(JSON.stringify({ is_error: false, output: out }));
+                })
+                .catch((e) => {
+                  res.end(
+                    JSON.stringify({
+                      is_error: true,
+                      output: e instanceof Error ? e.message : String(e),
+                    })
+                  );
+                });
+              return;
+            }
+            if (name === "fetch_url") {
+              const rawUrl = String(args.url ?? "").trim();
+              if (!/^https?:\/\//i.test(rawUrl)) {
+                res.end(JSON.stringify({ is_error: true, output: "URL must start with http:// or https://" }));
+                return;
+              }
+              fetch(rawUrl, {
+                headers: { "User-Agent": "Mozilla/5.0 (compatible; ElectronHarness/1.0)" },
+                signal: AbortSignal.timeout(12000),
+              })
+                .then(async (r) => {
+                  if (!r.ok) throw new Error(`Fetch HTTP ${r.status}`);
+                  const ct = r.headers.get("content-type") || "";
+                  const raw = await r.text();
+                  const text = ct.includes("html") ? stripHtml(raw) : raw.trim();
+                  res.end(JSON.stringify({ is_error: false, output: text.slice(0, 8000) }));
+                })
+                .catch((e) => {
+                  res.end(
+                    JSON.stringify({
+                      is_error: true,
+                      output: e instanceof Error ? e.message : String(e),
+                    })
+                  );
+                });
               return;
             }
             res.end(JSON.stringify({ is_error: true, output: `Unknown tool: ${name}` }));

@@ -76,6 +76,28 @@ pub fn builtin_definitions() -> Vec<ToolDefinition> {
                 "required": ["task"]
             }),
         },
+        ToolDefinition {
+            name: "web_search".to_string(),
+            description: "Search the live internet and return top titles, URLs, and snippets.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Search query." }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolDefinition {
+            name: "fetch_url".to_string(),
+            description: "Fetch a public http/https URL and return readable text (truncated to 8000 chars).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "Full http:// or https:// URL." }
+                },
+                "required": ["url"]
+            }),
+        },
     ]
 }
 
@@ -102,6 +124,8 @@ impl ToolExecutor {
             "write_file" => self.write_file(&call.arguments).await,
             "edit_file" => self.edit_file(&call.arguments).await,
             "run_command" => self.run_command(&call.arguments).await,
+            "web_search" => self.web_search(&call.arguments).await,
+            "fetch_url" => self.fetch_url(&call.arguments).await,
             other => Err(format!("unknown tool: {other}")),
         };
 
@@ -244,6 +268,59 @@ impl ToolExecutor {
         }
     }
 
+    async fn web_search(&self, args: &Value) -> Result<String, String> {
+        let query = args
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "missing required argument 'query'".to_string())?;
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .user_agent("ElectronHarness/1.0")
+            .build()
+            .map_err(|e| format!("http client error: {e}"))?;
+        let resp = client
+            .get("https://html.duckduckgo.com/html/")
+            .query(&[("q", query)])
+            .send()
+            .await
+            .map_err(|e| format!("search request failed: {e}"))?;
+        let html = resp
+            .text()
+            .await
+            .map_err(|e| format!("failed to read search body: {e}"))?;
+        Ok(strip_html_basic(&html).chars().take(6000).collect())
+    }
+
+    async fn fetch_url(&self, args: &Value) -> Result<String, String> {
+        let url = args
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+            .ok_or_else(|| "url must start with http:// or https://".to_string())?;
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .user_agent("ElectronHarness/1.0")
+            .build()
+            .map_err(|e| format!("http client error: {e}"))?;
+        let resp = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("fetch failed: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("failed to read body: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("HTTP {status}: {}", body.chars().take(300).collect::<String>()));
+        }
+        Ok(strip_html_basic(&body).chars().take(8000).collect())
+    }
+
     async fn run_command(&self, args: &Value) -> Result<String, String> {
         let cmd = args
             .get("command")
@@ -299,4 +376,35 @@ fn normalize_lexical(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+fn strip_html_basic(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    let mut prev_space = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                if !prev_space {
+                    out.push(' ');
+                    prev_space = true;
+                }
+            }
+            _ if !in_tag => {
+                if ch.is_whitespace() {
+                    if !prev_space {
+                        out.push(' ');
+                        prev_space = true;
+                    }
+                } else {
+                    out.push(ch);
+                    prev_space = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    out.trim().to_string()
 }

@@ -138,6 +138,30 @@ export async function sendTurn(params: {
           },
         },
       },
+      {
+        type: "function",
+        function: {
+          name: "web_search",
+          description: "Search the live internet (DuckDuckGo) and return top titles, URLs, and snippets.",
+          parameters: {
+            type: "object",
+            properties: { query: { type: "string", description: "Search query." } },
+            required: ["query"],
+          },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "fetch_url",
+          description: "Fetch a public http/https webpage or JSON endpoint and return readable text.",
+          parameters: {
+            type: "object",
+            properties: { url: { type: "string", description: "Full http:// or https:// URL." } },
+            required: ["url"],
+          },
+        },
+      },
     ];
 
     const isGemini = endpoint.includes("generativelanguage.googleapis.com");
@@ -150,7 +174,7 @@ export async function sendTurn(params: {
       {
         role: "system",
         content: (includeTools
-          ? `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed). Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`
+          ? `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command, web_search, fetch_url) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed) and the live internet. Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`
           : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock,
       },
       ...history
