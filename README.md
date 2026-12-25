@@ -1,6 +1,11 @@
 # Electron AI Harness
 
-An open-source, cross-platform AI agent harness built from scratch around **Electron AI** (300M local model) — while letting you swap in any local GGUF or OpenAI-compatible model anytime.
+An open-source, cross-platform AI agent harness built from scratch around **[Electron AI](https://github.com/uchitchakma/electron)** (304M local model) — while letting you swap in any local GGUF or OpenAI-compatible model anytime.
+
+- **Model Repo (training, tokenizer, configs):** https://github.com/uchitchakma/electron
+- **Download Electron-300M `Q8_0` GGUF (`309 MB`):** https://www.kaggle.com/datasets/uchitchakma/electron-300m-gguf
+- **Docs & Training Story:** https://ucdreams.com/electron-ai/
+- **Live Browser Playground:** https://ucdreams.com/electron-ai/playground/
 
 ## Architecture
 
@@ -25,11 +30,18 @@ npm run dev
 ```
 
 ### 3. Attach Electron AI 300M weights
-Place your quantized GGUF model at:
+Download the official `Q8_0` GGUF from [Kaggle](https://www.kaggle.com/datasets/uchitchakma/electron-300m-gguf) (`308.32 MiB`) and place it at:
 ```
 models/electron-ai-300m.gguf
 ```
-(Ignored by Git.) Or open **Models & Settings** in the app to attach any local `.gguf` path, `llama-server` URL, Ollama, LM Studio, or API provider.
+(Ignored by Git.)
+
+- **Desktop (Tauri):** `LocalGgufProvider` launches `llama-cli` directly using Electron's native `<|user|>...<|end|><|assistant|>` template and parses compact `<tool>{"name":"read_file","args":{"path":"index.html"}}</tool>` calls.
+- **Browser dev mode (`localhost:1420`):** Start `llama-server` on port `8089` — Vite automatically proxies `/api/llama` to it (~157 tok/s on Apple Silicon):
+```bash
+llama-server -m models/electron-ai-300m.gguf --host 127.0.0.1 --port 8089 -c 2048
+```
+Or open **Models & Settings** in the app to attach any local `.gguf` path, Ollama, LM Studio, or OpenAI-compatible API provider.
 
 ## License
 
