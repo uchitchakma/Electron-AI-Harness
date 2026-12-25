@@ -301,6 +301,13 @@ export interface TeamGroup {
   connectedTeams: string[];
 }
 
+export interface Organization {
+  id: string;
+  name: string;
+  mainAgentId: string | null;
+  teams: TeamGroup[];
+}
+
 export const TEAM_PRESETS: Array<{ id: string; name: string; members: TeamMember[] }> = [
   {
     id: "executive",
@@ -454,6 +461,15 @@ export const DEFAULT_TEAM_GROUPS: TeamGroup[] = [
     preset: "seo",
     members: TEAM_PRESETS[2].members,
     connectedTeams: ["mkt-group"],
+  },
+];
+
+export const DEFAULT_ORGANIZATIONS: Organization[] = [
+  {
+    id: "org-ucdreams",
+    name: "UCDREAMS",
+    mainAgentId: "ceo",
+    teams: DEFAULT_TEAM_GROUPS,
   },
 ];
 

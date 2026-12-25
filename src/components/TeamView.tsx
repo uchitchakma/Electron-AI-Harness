@@ -1,46 +1,56 @@
 import React, { useState } from "react";
-import { ArrowRight, Building2, ChevronDown, Play, Plus, Trash2, UserCheck, Users, X } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  ChevronDown,
+  Play,
+  Plus,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { relativeTime, sendTurn, uid } from "../bridge";
 import {
   TEAM_PRESETS,
   type AgentMode,
   type Message,
   type ModelProfile,
+  type Organization,
   type TeamGroup,
   type TeamMember,
   type TeamMessage,
 } from "../types";
 
 interface TeamViewProps {
-  orgName: string;
-  teams: TeamGroup[];
+  organization: Organization;
+  activeTeamId: string;
   messages: TeamMessage[];
   activeModel: ModelProfile;
   workspacePath: string;
   mode: AgentMode;
-  onOrgNameChange: (name: string) => void;
-  onUpdateTeams: (updater: (prev: TeamGroup[]) => TeamGroup[]) => void;
+  canDeleteOrg: boolean;
+  onSelectTeam: (teamId: string) => void;
+  onUpdateOrg: (updater: (org: Organization) => Organization) => void;
+  onDeleteOrg: () => void;
   onAddMessage: (msg: TeamMessage) => void;
   onClearMessages: () => void;
 }
 
 export const TeamView: React.FC<TeamViewProps> = ({
-  orgName,
-  teams,
+  organization,
+  activeTeamId,
   messages,
   activeModel,
   workspacePath,
   mode,
-  onOrgNameChange,
-  onUpdateTeams,
+  canDeleteOrg,
+  onSelectTeam,
+  onUpdateOrg,
+  onDeleteOrg,
   onAddMessage,
   onClearMessages,
 }) => {
-  const [activeTeamId, setActiveTeamId] = useState<string>(teams[0]?.id ?? "");
-  const [mainAgentKey, setMainAgentKey] = useState<string>(() => {
-    const first = teams[0]?.members[0];
-    return first ? `${teams[0].id}::${first.id}` : "";
-  });
   const [showPresetPicker, setShowPresetPicker] = useState(false);
   const [creatingAgent, setCreatingAgent] = useState(false);
   const [name, setName] = useState("");
@@ -49,10 +59,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
 
+  const teams = organization.teams;
   const allAgents = teams.flatMap((t) =>
-    t.members.map((m) => ({ key: `${t.id}::${m.id}`, team: t, member: m }))
+    t.members.map((m) => ({ key: m.id, team: t, member: m }))
   );
-  const mainEntry = allAgents.find((a) => a.key === mainAgentKey) ?? allAgents[0];
+  const mainEntry =
+    allAgents.find((a) => a.member.id === organization.mainAgentId) ?? allAgents[0];
   const activeTeam = teams.find((t) => t.id === activeTeamId) ?? teams[0];
   const members = activeTeam?.members ?? [];
 
@@ -72,15 +84,27 @@ export const TeamView: React.FC<TeamViewProps> = ({
       members: clonedMembers,
       connectedTeams: teams[0] ? [teams[0].id] : [],
     };
-    onUpdateTeams((prev) => [...prev, newTeam]);
-    setActiveTeamId(newId);
+    onUpdateOrg((org) => ({
+      ...org,
+      mainAgentId: org.mainAgentId ?? clonedMembers[0]?.id ?? null,
+      teams: [...org.teams, newTeam],
+    }));
+    onSelectTeam(newId);
     setShowPresetPicker(false);
+  };
+
+  const handleDeleteTeam = (teamId: string) => {
+    onUpdateOrg((org) => {
+      const nextTeams = org.teams.filter((t) => t.id !== teamId);
+      return { ...org, teams: nextTeams };
+    });
   };
 
   const handleToggleTeamLink = (targetTeamId: string) => {
     if (!activeTeam || targetTeamId === activeTeam.id) return;
-    onUpdateTeams((prev) =>
-      prev.map((t) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.map((t) => {
         if (t.id !== activeTeam.id) return t;
         const exists = t.connectedTeams.includes(targetTeamId);
         return {
@@ -89,8 +113,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
             ? t.connectedTeams.filter((x) => x !== targetTeamId)
             : [...t.connectedTeams, targetTeamId],
         };
-      })
-    );
+      }),
+    }));
   };
 
   const handleCreateAgent = (e: React.FormEvent) => {
@@ -104,11 +128,13 @@ export const TeamView: React.FC<TeamViewProps> = ({
       enabled: true,
       connectedTo: members[0] ? [members[0].id] : [],
     };
-    onUpdateTeams((prev) =>
-      prev.map((t) =>
+    onUpdateOrg((org) => ({
+      ...org,
+      mainAgentId: org.mainAgentId ?? newAgent.id,
+      teams: org.teams.map((t) =>
         t.id === activeTeam.id ? { ...t, members: [...t.members, newAgent] } : t
-      )
-    );
+      ),
+    }));
     setName("");
     setRole("");
     setGoal("");
@@ -117,8 +143,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
 
   const handleToggleMember = (memberId: string) => {
     if (!activeTeam) return;
-    onUpdateTeams((prev) =>
-      prev.map((t) =>
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.map((t) =>
         t.id === activeTeam.id
           ? {
               ...t,
@@ -127,19 +154,21 @@ export const TeamView: React.FC<TeamViewProps> = ({
               ),
             }
           : t
-      )
-    );
+      ),
+    }));
   };
 
   const handleDeleteMember = (memberId: string) => {
     if (!activeTeam) return;
-    onUpdateTeams((prev) =>
-      prev.map((t) =>
+    onUpdateOrg((org) => ({
+      ...org,
+      mainAgentId: org.mainAgentId === memberId ? null : org.mainAgentId,
+      teams: org.teams.map((t) =>
         t.id === activeTeam.id
           ? { ...t, members: t.members.filter((m) => m.id !== memberId) }
           : t
-      )
-    );
+      ),
+    }));
   };
 
   const handleRunRound = async (e: React.FormEvent) => {
@@ -149,20 +178,20 @@ export const TeamView: React.FC<TeamViewProps> = ({
     if (!activeTeam || !goalText || active.length === 0 || running) return;
 
     setRunning(true);
-    // Always let Main Contact Agent respond first if part of this team
-    const ordered = mainEntry && mainEntry.team.id === activeTeam.id
-      ? [mainEntry.member, ...active.filter((m) => m.id !== mainEntry.member.id)]
-      : active;
+    const ordered =
+      mainEntry && mainEntry.team.id === activeTeam.id
+        ? [mainEntry.member, ...active.filter((m) => m.id !== mainEntry.member.id)]
+        : active;
 
     const transcript: string[] = [
-      `ORG: ${orgName} | MAIN AGENT: ${mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Team"} | TEAM: ${activeTeam.name}`,
+      `ORG: ${organization.name} | MAIN AGENT: ${mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Team"} | TEAM: ${activeTeam.name}`,
       `USER: ${goalText}`,
     ];
     onAddMessage({
       id: uid(),
       memberId: "user",
       memberName: "You",
-      memberRole: "Owner",
+      memberRole: organization.name,
       content: goalText,
       created_at: new Date().toISOString(),
     });
@@ -171,7 +200,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
     try {
       for (const member of ordered) {
         const promptText = [
-          `You are ${member.name}, the ${member.role} on the ${activeTeam.name} team at ${orgName}.`,
+          `You are ${member.name}, the ${member.role} on the ${activeTeam.name} team at ${organization.name}.`,
           `Your responsibility: ${member.goal}`,
           "Reply concisely in 1-2 sentences with your next action.",
           transcript.slice(-6).join("\n"),
@@ -200,7 +229,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   return (
     <div className="flex-1 overflow-y-auto px-8 py-7">
       <div className="mx-auto max-w-4xl space-y-6">
-        {/* Step 1: Organization + Main Contact Agent */}
+        {/* Org Header + Main Agent */}
         <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -209,56 +238,73 @@ export const TeamView: React.FC<TeamViewProps> = ({
               </div>
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-subtle">
-                  1. Organization Name
+                  Organization
                 </div>
                 <input
-                  value={orgName}
-                  onChange={(e) => onOrgNameChange(e.target.value)}
+                  value={organization.name}
+                  onChange={(e) =>
+                    onUpdateOrg((org) => ({ ...org, name: e.target.value }))
+                  }
                   aria-label="Organization name"
                   className="bg-transparent text-lg font-bold text-ink-strong focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
-              <UserCheck className="h-4 w-4 shrink-0 text-accent" />
-              <div>
-                <div className="text-[10px] font-medium text-ink-subtle">
-                  2. Main Agent (You talk to)
+            <div className="flex items-center gap-2">
+              {allAgents.length > 0 && (
+                <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
+                  <UserCheck className="h-4 w-4 shrink-0 text-accent" />
+                  <div>
+                    <div className="text-[10px] font-medium text-ink-subtle">Main Agent</div>
+                    <div className="relative flex items-center">
+                      <select
+                        value={mainEntry?.member.id ?? ""}
+                        onChange={(e) =>
+                          onUpdateOrg((org) => ({ ...org, mainAgentId: e.target.value }))
+                        }
+                        className="appearance-none bg-transparent pr-5 text-xs font-semibold text-ink-strong focus:outline-none"
+                      >
+                        {allAgents.map((a) => (
+                          <option key={a.key} value={a.member.id}>
+                            {a.member.name} · {a.member.role} ({a.team.name})
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-0 h-3 w-3 text-ink-subtle" />
+                    </div>
+                  </div>
                 </div>
-                <div className="relative flex items-center">
-                  <select
-                    value={mainEntry?.key ?? ""}
-                    onChange={(e) => setMainAgentKey(e.target.value)}
-                    className="appearance-none bg-transparent pr-5 text-xs font-semibold text-ink-strong focus:outline-none"
-                  >
-                    {allAgents.map((a) => (
-                      <option key={a.key} value={a.key}>
-                        {a.member.name} · {a.member.role} ({a.team.name})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-0 h-3 w-3 text-ink-subtle" />
-                </div>
-              </div>
+              )}
+              {canDeleteOrg && (
+                <button
+                  type="button"
+                  onClick={onDeleteOrg}
+                  className="rounded-lg border border-line bg-canvas p-2 text-ink-subtle hover:border-red-400 hover:text-red-600"
+                  title="Delete organization"
+                  aria-label="Delete organization"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Visual Flow Chain */}
+          {/* Visual Flow */}
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3 text-[11px] text-ink-muted">
             <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-ink-strong">
               You
             </span>
             <ArrowRight className="h-3 w-3 text-ink-subtle" />
             <span className="rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
-              {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Main Agent"}
+              {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "No Main Agent"}
             </span>
             <ArrowRight className="h-3 w-3 text-ink-subtle" />
             {teams.map((t) => (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setActiveTeamId(t.id)}
+                onClick={() => onSelectTeam(t.id)}
                 className={`rounded-full border px-2.5 py-0.5 transition ${
                   t.id === activeTeam?.id
                     ? "border-accent bg-accent font-medium text-accent-fg"
@@ -281,7 +327,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
           {showPresetPicker && (
             <div className="mt-3 flex flex-wrap gap-2 rounded-xl border border-line bg-canvas p-3">
               <span className="w-full text-[11px] font-medium text-ink-muted">
-                Pick a preset team to add to <strong>{orgName}</strong>:
+                Add a preset team to <strong>{organization.name}</strong>:
               </span>
               {TEAM_PRESETS.map((p) => (
                 <button
@@ -298,16 +344,16 @@ export const TeamView: React.FC<TeamViewProps> = ({
           )}
         </section>
 
-        {/* Step 3: Talk to Your Main Agent */}
+        {/* Talk to Main Agent */}
         <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-ink-strong">
-                3. Talk to {mainEntry ? mainEntry.member.name : "Your Team"}
+                Talk to {mainEntry ? mainEntry.member.name : organization.name}
               </h2>
               <p className="text-[11px] text-ink-muted">
-                Send one goal — {mainEntry ? mainEntry.member.name : "the lead"} responds first, then{" "}
-                <strong>{activeTeam?.name}</strong> follows up automatically.
+                Send one goal — {mainEntry ? mainEntry.member.name : "your lead"} replies first, then{" "}
+                <strong>{activeTeam?.name ?? "your team"}</strong> follows up.
               </p>
             </div>
             {messages.length > 0 && (
@@ -338,10 +384,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
             </button>
           </form>
 
-          <div className="max-h-60 space-y-2 overflow-y-auto">
+          <div className="max-h-56 space-y-2 overflow-y-auto">
             {messages.length === 0 ? (
               <p className="py-3 text-center text-xs text-ink-subtle">
-                Type a goal above — your agents will reply in order here.
+                No messages yet — send a goal above.
               </p>
             ) : (
               messages.map((m) => (
@@ -363,7 +409,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
         </section>
 
-        {/* Active Team Members & Connections */}
+        {/* Active Team Agents */}
         {activeTeam && (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -391,14 +437,26 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     );
                   })}
               </div>
-              <button
-                type="button"
-                onClick={() => setCreatingAgent((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-3 py-1 text-xs font-medium text-ink-strong hover:border-accent"
-              >
-                {creatingAgent ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                {creatingAgent ? "Cancel" : "Add agent"}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreatingAgent((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-3 py-1 text-xs font-medium text-ink-strong hover:border-accent"
+                >
+                  {creatingAgent ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  {creatingAgent ? "Cancel" : "Add agent"}
+                </button>
+                {teams.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTeam(activeTeam.id)}
+                    className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-600"
+                    title={`Delete ${activeTeam.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {creatingAgent && (
@@ -442,7 +500,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {members.map((m) => {
-                const isMain = mainEntry?.key === `${activeTeam.id}::${m.id}`;
+                const isMain = mainEntry?.member.id === m.id;
                 return (
                   <div
                     key={m.id}

@@ -4,7 +4,9 @@ import {
   ArrowRight,
   ArrowUp,
   AtSign,
+  Building2,
   ChevronDown,
+  ChevronRight,
   Clock,
   Cpu,
   Folder,
@@ -28,8 +30,8 @@ import {
 import {
   BUNDLED_MODEL,
   DEFAULT_AUTOMATIONS,
+  DEFAULT_ORGANIZATIONS,
   DEFAULT_SETTINGS,
-  DEFAULT_TEAM_GROUPS,
   THEME_PRESETS,
   type AgentMode,
   type AppSettings,
@@ -38,7 +40,7 @@ import {
   type MainView,
   type Message,
   type ModelProfile,
-  type TeamGroup,
+  type Organization,
   type TeamMessage,
 } from "./types";
 import { relativeTime, sendTurn, uid } from "./bridge";
@@ -56,8 +58,7 @@ const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 const STORAGE_PROJECTS = "eai_harness_projects_v1";
-const STORAGE_ORG_NAME = "eai_harness_org_name_v1";
-const STORAGE_TEAM_GROUPS = "eai_harness_team_groups_v1";
+const STORAGE_ORGS = "eai_harness_orgs_v1";
 const STORAGE_TEAM_MSGS = "eai_harness_team_msgs_v1";
 
 interface ProjectItem {
@@ -114,12 +115,26 @@ export default function App() {
   const [automations, setAutomations] = useState<AutomationItem[]>(() =>
     loadJson<AutomationItem[]>(STORAGE_AUTOMATIONS, DEFAULT_AUTOMATIONS)
   );
-  const [orgName, setOrgName] = useState<string>(() =>
-    loadJson<string>(STORAGE_ORG_NAME, "UCDREAMS")
-  );
-  const [teamGroups, setTeamGroups] = useState<TeamGroup[]>(() =>
-    loadJson<TeamGroup[]>(STORAGE_TEAM_GROUPS, DEFAULT_TEAM_GROUPS)
-  );
+  const [orgs, setOrgs] = useState<Organization[]>(() => {
+    const saved = loadJson<Organization[]>(STORAGE_ORGS, []);
+    return saved.length > 0 ? saved : DEFAULT_ORGANIZATIONS;
+  });
+  const [activeOrgId, setActiveOrgId] = useState<string>(() => {
+    const saved = loadJson<Organization[]>(STORAGE_ORGS, []);
+    return saved[0]?.id ?? DEFAULT_ORGANIZATIONS[0].id;
+  });
+  const [activeTeamId, setActiveTeamId] = useState<string>(() => {
+    const saved = loadJson<Organization[]>(STORAGE_ORGS, []);
+    return saved[0]?.teams[0]?.id ?? DEFAULT_ORGANIZATIONS[0].teams[0].id;
+  });
+  const [expandedOrgIds, setExpandedOrgIds] = useState<string[]>(() => [
+    DEFAULT_ORGANIZATIONS[0].id,
+  ]);
+  const [expandedTeamIds, setExpandedTeamIds] = useState<string[]>(() => [
+    DEFAULT_ORGANIZATIONS[0].teams[0].id,
+  ]);
+  const [addingOrg, setAddingOrg] = useState(false);
+  const [newOrgName, setNewOrgName] = useState("");
   const [teamMessages, setTeamMessages] = useState<TeamMessage[]>(() =>
     loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
   );
@@ -203,12 +218,8 @@ export default function App() {
   }, [projects]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_ORG_NAME, JSON.stringify(orgName));
-  }, [orgName]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_TEAM_GROUPS, JSON.stringify(teamGroups));
-  }, [teamGroups]);
+    localStorage.setItem(STORAGE_ORGS, JSON.stringify(orgs));
+  }, [orgs]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_TEAM_MSGS, JSON.stringify(teamMessages));
@@ -405,18 +416,6 @@ export default function App() {
               <LayoutGrid className="h-4 w-4 text-ink-muted" />
               <span>Plugins</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setView("team")}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
-                view === "team"
-                  ? "bg-hover font-medium text-ink-strong"
-                  : "text-ink hover:bg-hover/70"
-              }`}
-            >
-              <Users className="h-4 w-4 text-ink-muted" />
-              <span>Team</span>
-            </button>
           </nav>
 
           {/* Scrollable Sections */}
@@ -448,6 +447,215 @@ export default function App() {
                 </div>
               </section>
             )}
+
+            <section>
+              <div className="mb-1 flex items-center justify-between px-2">
+                <span className="text-[11px] font-medium text-ink-subtle">Organizations</span>
+                <button
+                  type="button"
+                  onClick={() => setAddingOrg((v) => !v)}
+                  className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                  aria-label="Add organization"
+                  title="Add organization"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {addingOrg && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = newOrgName.trim();
+                    if (!n) return;
+                    const newOrgId = uid();
+                    const execTeamId = uid();
+                    const ceoId = uid();
+                    const created: Organization = {
+                      id: newOrgId,
+                      name: n,
+                      mainAgentId: ceoId,
+                      teams: [
+                        {
+                          id: execTeamId,
+                          name: "Executive",
+                          preset: "executive",
+                          connectedTeams: [],
+                          members: [
+                            {
+                              id: ceoId,
+                              name: "Aria",
+                              role: "CEO",
+                              goal: `Coordinate all teams and goals for ${n}.`,
+                              enabled: true,
+                              connectedTo: [],
+                            },
+                          ],
+                        },
+                      ],
+                    };
+                    setOrgs((prev) => [...prev, created]);
+                    setActiveOrgId(newOrgId);
+                    setActiveTeamId(execTeamId);
+                    setExpandedOrgIds((prev) => [...prev, newOrgId]);
+                    setExpandedTeamIds((prev) => [...prev, execTeamId]);
+                    setNewOrgName("");
+                    setAddingOrg(false);
+                    setView("team");
+                  }}
+                  className="mb-1.5 space-y-1.5 rounded-lg border border-line bg-card/80 p-2"
+                >
+                  <input
+                    value={newOrgName}
+                    onChange={(e) => setNewOrgName(e.target.value)}
+                    placeholder="Organization name"
+                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 text-[11px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                    autoFocus
+                  />
+                  <div className="flex justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setAddingOrg(false)}
+                      className="rounded px-2 py-0.5 text-[10px] text-ink-muted hover:bg-hover"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded bg-accent px-2 py-0.5 text-[10px] font-medium text-accent-fg"
+                    >
+                      Create
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="space-y-0.5">
+                {orgs.map((org) => {
+                  const orgOpen = expandedOrgIds.includes(org.id);
+                  const isActiveOrg = view === "team" && org.id === activeOrgId;
+                  return (
+                    <div key={org.id}>
+                      <div
+                        className={`flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] transition ${
+                          isActiveOrg
+                            ? "bg-hover font-medium text-ink-strong"
+                            : "text-ink hover:bg-hover/70 hover:text-ink-strong"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedOrgIds((prev) =>
+                              prev.includes(org.id)
+                                ? prev.filter((x) => x !== org.id)
+                                : [...prev, org.id]
+                            )
+                          }
+                          className="rounded p-0.5 text-ink-subtle hover:text-ink-strong"
+                          aria-label="Toggle organization"
+                        >
+                          {orgOpen ? (
+                            <ChevronDown className="h-3 w-3" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveOrgId(org.id);
+                            if (org.teams[0]) setActiveTeamId(org.id === activeOrgId ? activeTeamId : org.teams[0].id);
+                            setView("team");
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span className="truncate">{org.name}</span>
+                        </button>
+                      </div>
+
+                      {orgOpen && (
+                        <div className="ml-4 mt-0.5 space-y-0.5 border-l border-line/70 pl-2">
+                          {org.teams.map((t) => {
+                            const teamOpen = expandedTeamIds.includes(t.id);
+                            const isActiveTeam = isActiveOrg && t.id === activeTeamId;
+                            return (
+                              <div key={t.id}>
+                                <div
+                                  className={`flex items-center gap-1 rounded-md px-1 py-1 text-[12px] transition ${
+                                    isActiveTeam
+                                      ? "bg-accent-soft font-medium text-ink-strong"
+                                      : "text-ink-muted hover:bg-hover/70 hover:text-ink-strong"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedTeamIds((prev) =>
+                                        prev.includes(t.id)
+                                          ? prev.filter((x) => x !== t.id)
+                                          : [...prev, t.id]
+                                      )
+                                    }
+                                    className="rounded p-0.5 text-ink-subtle hover:text-ink-strong"
+                                    aria-label="Toggle team"
+                                  >
+                                    {teamOpen ? (
+                                      <ChevronDown className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <ChevronRight className="h-2.5 w-2.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveOrgId(org.id);
+                                      setActiveTeamId(t.id);
+                                      setView("team");
+                                    }}
+                                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                                  >
+                                    <Users className="h-3 w-3 shrink-0 text-ink-subtle" />
+                                    <span className="truncate">{t.name}</span>
+                                  </button>
+                                </div>
+
+                                {teamOpen && (
+                                  <div className="ml-4 space-y-0.5 border-l border-line/50 pl-2">
+                                    {t.members.map((m) => (
+                                      <button
+                                        key={m.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setActiveOrgId(org.id);
+                                          setActiveTeamId(t.id);
+                                          setView("team");
+                                        }}
+                                        className="flex w-full items-center justify-between gap-1 rounded px-1.5 py-0.5 text-left text-[11px] text-ink-muted hover:bg-hover/60 hover:text-ink-strong"
+                                      >
+                                        <span className="truncate">
+                                          {m.name} · {m.role}
+                                        </span>
+                                        {org.mainAgentId === m.id && (
+                                          <span className="shrink-0 rounded bg-accent px-1 text-[8px] font-bold uppercase text-accent-fg">
+                                            Main
+                                          </span>
+                                        )}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
 
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
@@ -663,18 +871,35 @@ export default function App() {
             }
           />
         ) : view === "team" ? (
-          <TeamView
-            orgName={orgName}
-            teams={teamGroups}
-            messages={teamMessages}
-            activeModel={activeModel}
-            workspacePath={workspacePath}
-            mode={mode}
-            onOrgNameChange={setOrgName}
-            onUpdateTeams={setTeamGroups}
-            onAddMessage={(msg) => setTeamMessages((prev) => [...prev, msg])}
-            onClearMessages={() => setTeamMessages([])}
-          />
+          (() => {
+            const currentOrg = orgs.find((o) => o.id === activeOrgId) ?? orgs[0];
+            return (
+              <TeamView
+                organization={currentOrg}
+                activeTeamId={activeTeamId}
+                messages={teamMessages}
+                activeModel={activeModel}
+                workspacePath={workspacePath}
+                mode={mode}
+                canDeleteOrg={orgs.length > 1}
+                onSelectTeam={setActiveTeamId}
+                onUpdateOrg={(updater) =>
+                  setOrgs((prev) =>
+                    prev.map((o) => (o.id === currentOrg.id ? updater(o) : o))
+                  )
+                }
+                onDeleteOrg={() => {
+                  const remaining = orgs.filter((o) => o.id !== currentOrg.id);
+                  if (remaining.length === 0) return;
+                  setOrgs(remaining);
+                  setActiveOrgId(remaining[0].id);
+                  setActiveTeamId(remaining[0].teams[0]?.id ?? "");
+                }}
+                onAddMessage={(msg) => setTeamMessages((prev) => [...prev, msg])}
+                onClearMessages={() => setTeamMessages([])}
+              />
+            );
+          })()
         ) : view === "automations" ? (
           <AutomationsView
             automations={automations}
