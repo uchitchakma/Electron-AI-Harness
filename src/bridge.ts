@@ -1,4 +1,5 @@
 import type { AgentMode, Message, ModelProfile } from "./types";
+import { buildActiveSkillsPrompt } from "./skills";
 
 declare global {
   interface Window {
@@ -144,12 +145,13 @@ export async function sendTurn(params: {
     const resolvedModelId = isGemini ? rawModelId.replace(/^models\//, "") : rawModelId;
     const includeTools = mode !== "chat";
 
+    const skillsBlock = buildActiveSkillsPrompt(includeTools);
     const apiMessages: Array<Record<string, unknown>> = [
       {
         role: "system",
-        content: includeTools
+        content: (includeTools
           ? `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed). Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`
-          : "You are a helpful, concise AI assistant inside Electron AI Harness.",
+          : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock,
       },
       ...history
         .filter(

@@ -13,16 +13,17 @@ import {
   Terminal,
 } from "lucide-react";
 import { isTauriRuntime, sendTurn, uid } from "../bridge";
+import {
+  BUILTIN_SKILLS,
+  loadEnabledSkillIds,
+  saveEnabledSkillIds,
+  type SkillCategory,
+} from "../skills";
 import type { AgentMode, Message, ModelProfile } from "../types";
 
 export type RightTab = "home" | "review" | "file" | "terminal" | "browser" | "side" | "skills";
 
-const BUILTIN_SKILLS = [
-  { name: "coding-basics", desc: "Read before editing, targeted edit_file patches, verify tests." },
-  { name: "web-ui", desc: "Semantic HTML5, light/dark contrast, responsive Flexbox/Grid." },
-  { name: "debugging", desc: "Inspect exact errors first, smallest safe root-cause fix." },
-  { name: "agent-tools", desc: "Compact <tool>{name, args}</tool> JSON calling format." },
-];
+const SKILL_CATEGORIES: SkillCategory[] = ["Design & UX", "Architecture & Code", "Workflow"];
 
 export const RightPanel: React.FC<{
   activeModel: ModelProfile;
@@ -37,6 +38,16 @@ export const RightPanel: React.FC<{
   const [sideInput, setSideInput] = useState("");
   const [sideMsgs, setSideMsgs] = useState<Message[]>([]);
   const [sideBusy, setSideBusy] = useState(false);
+  const [enabledSkills, setEnabledSkills] = useState<string[]>(() => loadEnabledSkillIds());
+  const [expandedSkillId, setExpandedSkillId] = useState<string | null>(null);
+
+  const toggleSkill = (id: string) => {
+    setEnabledSkills((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      saveEnabledSkillIds(next);
+      return next;
+    });
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -215,11 +226,75 @@ export const RightPanel: React.FC<{
           )}
 
           {tab === "skills" && (
-            <div className="flex-1 space-y-2 overflow-y-auto p-3">
-              {BUILTIN_SKILLS.map((s) => (
-                <div key={s.name} className="rounded-xl border border-line/80 bg-card/70 p-3">
-                  <div className="font-mono text-xs font-semibold text-ink-strong">{s.name}.md</div>
-                  <div className="mt-1 text-[11px] text-ink-muted">{s.desc}</div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-3">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] font-medium text-ink-muted">
+                  {enabledSkills.length}/{BUILTIN_SKILLS.length} active
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allIds = BUILTIN_SKILLS.map((s) => s.id);
+                    const next = enabledSkills.length === allIds.length ? [] : allIds;
+                    setEnabledSkills(next);
+                    saveEnabledSkillIds(next);
+                  }}
+                  className="text-[11px] font-medium text-accent hover:underline"
+                >
+                  {enabledSkills.length === BUILTIN_SKILLS.length ? "Disable all" : "Enable all"}
+                </button>
+              </div>
+              {SKILL_CATEGORIES.map((category) => (
+                <div key={category} className="space-y-2">
+                  <div className="px-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                    {category}
+                  </div>
+                  {BUILTIN_SKILLS.filter((s) => s.category === category).map((s) => {
+                    const isOn = enabledSkills.includes(s.id);
+                    const isExpanded = expandedSkillId === s.id;
+                    return (
+                      <div
+                        key={s.id}
+                        className={`rounded-xl border p-3 transition ${
+                          isOn
+                            ? "border-line/90 bg-card/80"
+                            : "border-line/50 bg-card/40 opacity-70"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSkillId(isExpanded ? null : s.id)}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <div className="text-xs font-semibold text-ink-strong">{s.name}</div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                              {s.desc}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleSkill(s.id)}
+                            aria-label={`Toggle ${s.name}`}
+                            className={`mt-0.5 h-4 w-7 shrink-0 rounded-full p-0.5 transition ${
+                              isOn ? "bg-accent" : "bg-line"
+                            }`}
+                          >
+                            <span
+                              className={`block h-3 w-3 rounded-full bg-card shadow-sm transition-transform ${
+                                isOn ? "translate-x-3" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                        {isExpanded && (
+                          <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-line/60 bg-canvas p-2 font-mono text-[10px] leading-relaxed text-ink">
+                            {s.content}
+                          </pre>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ))}
               <p className="px-1 pt-1 text-[11px] text-ink-subtle">

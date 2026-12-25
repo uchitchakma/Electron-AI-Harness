@@ -19,6 +19,26 @@ pub fn builtin_skills() -> Vec<SkillDoc> {
             content: include_str!("../../../skills/web-ui.md").trim().into(),
         },
         SkillDoc {
+            name: "ui-ux-design".into(),
+            content: include_str!("../../../skills/ui-ux-design.md").trim().into(),
+        },
+        SkillDoc {
+            name: "styling-systems".into(),
+            content: include_str!("../../../skills/styling-systems.md").trim().into(),
+        },
+        SkillDoc {
+            name: "project-structure".into(),
+            content: include_str!("../../../skills/project-structure.md").trim().into(),
+        },
+        SkillDoc {
+            name: "engineering-best-practices".into(),
+            content: include_str!("../../../skills/engineering-best-practices.md").trim().into(),
+        },
+        SkillDoc {
+            name: "superpower-workflow".into(),
+            content: include_str!("../../../skills/superpower-workflow.md").trim().into(),
+        },
+        SkillDoc {
             name: "debugging".into(),
             content: include_str!("../../../skills/debugging.md").trim().into(),
         },
@@ -130,7 +150,7 @@ mod tests {
     #[test]
     fn builtin_skills_are_embedded_and_compact() {
         let skills = builtin_skills();
-        assert_eq!(skills.len(), 4);
+        assert_eq!(skills.len(), 9);
         for s in skills {
             assert!(!s.content.is_empty());
             assert!(s.content.len() < 600, "skill {} too large for 300M ctx", s.name);
