@@ -42,7 +42,7 @@ import { AutomationsView } from "./components/AutomationsView";
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
 const STORAGE_WORKSPACE = "eai_harness_workspace_v1";
-const STORAGE_SETTINGS = "eai_harness_settings_v1";
+const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 
@@ -103,10 +103,16 @@ export default function App() {
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
   const projectLabel = useMemo(() => projectNameFromPath(workspacePath), [workspacePath]);
 
-  // Apply live theme CSS variables (with contrast guard so light/dark never clash)
+  // Apply live theme CSS variables (strictly match themeMode so light/dark never clash)
   useEffect(() => {
-    const preset =
+    const rawPreset =
       THEME_PRESETS.find((p) => p.id === settings.presetId) ?? THEME_PRESETS[0];
+    const preset =
+      settings.themeMode === "light" && rawPreset.mode !== "light"
+        ? THEME_PRESETS.find((p) => p.id === "everforest")!
+        : settings.themeMode === "dark" && rawPreset.mode !== "dark"
+          ? THEME_PRESETS.find((p) => p.id === "graphite")!
+          : rawPreset;
     const isLight = (hex: string) => {
       const m = hex.trim().match(/^#?([0-9a-f]{6})$/i);
       if (!m) return preset.mode === "light";
@@ -124,6 +130,7 @@ export default function App() {
     const accent = settings.customAccent?.trim() || preset.accent;
 
     const root = document.documentElement;
+    root.dataset.theme = preset.mode;
     root.style.setProperty("--bg", bg);
     root.style.setProperty("--bg-sidebar", preset.sidebar);
     root.style.setProperty("--bg-card", preset.card);
