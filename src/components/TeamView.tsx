@@ -388,6 +388,28 @@ export const TeamView: React.FC<TeamViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={organization.active !== false}
+                onClick={() =>
+                  onUpdateOrg((org) => ({ ...org, active: org.active === false }))
+                }
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  organization.active !== false
+                    ? "border-accent/40 bg-accent-soft text-accent"
+                    : "border-line bg-canvas text-ink-muted"
+                }`}
+                title="Toggle 24×7 organization status"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    organization.active !== false ? "bg-accent" : "bg-ink-subtle"
+                  }`}
+                />
+                <span>{organization.active !== false ? "24×7 ON" : "OFF"}</span>
+              </button>
+
               {allAgents.length > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
                   <UserCheck className="h-4 w-4 shrink-0 text-accent" />

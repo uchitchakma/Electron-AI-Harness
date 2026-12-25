@@ -156,6 +156,7 @@ export default function App() {
     const created: Organization = {
       id: newOrgId,
       name: orgName,
+      active: true,
       mainAgentId: withLinks[0]?.members[0]?.id ?? null,
       teams: withLinks,
     };
@@ -512,7 +513,13 @@ export default function App() {
                       }`}
                     >
                       <Building2 className="h-4 w-4 shrink-0 text-accent" />
-                      <span className="truncate">{org.name}</span>
+                      <span className="flex-1 truncate">{org.name}</span>
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          org.active !== false ? "bg-accent" : "bg-line"
+                        }`}
+                        title={org.active !== false ? "Active (24×7 ON)" : "OFF"}
+                      />
                     </button>
                   );
                 })}

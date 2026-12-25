@@ -304,6 +304,7 @@ export interface TeamGroup {
 export interface Organization {
   id: string;
   name: string;
+  active?: boolean;
   mainAgentId: string | null;
   teams: TeamGroup[];
 }
@@ -468,6 +469,7 @@ export const DEFAULT_ORGANIZATIONS: Organization[] = [
   {
     id: "org-ucdreams",
     name: "UCDREAMS",
+    active: true,
     mainAgentId: "ceo",
     teams: DEFAULT_TEAM_GROUPS,
   },
