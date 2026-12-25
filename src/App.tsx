@@ -3,22 +3,26 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  AtSign,
   ChevronDown,
   Clock,
   Cpu,
   Folder,
   Globe,
+  HardDrive,
   LayoutGrid,
   Mic,
   MoreVertical,
   PanelLeft,
   PanelRight,
+  Paperclip,
   Plus,
   Search,
   Settings,
   Shield,
   Sparkles,
   Square,
+  SquarePen,
 } from "lucide-react";
 import {
   BUNDLED_MODEL,
@@ -94,11 +98,13 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeModel = models.find((m) => m.id === activeModelId) ?? BUNDLED_MODEL;
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
@@ -594,21 +600,123 @@ export default function App() {
                 <div className="mt-2.5 flex items-center justify-between gap-2">
                   {/* Left: + attach & model selector */}
                   <div className="relative flex items-center gap-1">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        try {
+                          const text = await file.text();
+                          const snippet = text.length > 1500 ? `${text.slice(0, 1500)}\n…(truncated)` : text;
+                          setInput((prev) =>
+                            `${prev ? `${prev}\n\n` : ""}File: ${file.name}\n\`\`\`\n${snippet}\n\`\`\`\n`
+                          );
+                          inputRef.current?.focus();
+                        } catch {
+                          setInput((prev) => `${prev ? `${prev} ` : ""}@${file.name} `);
+                        }
+                      }}
+                    />
+
                     <button
                       type="button"
-                      onClick={() => openSettings("environments")}
+                      onClick={() => {
+                        setAttachMenuOpen((v) => !v);
+                        setModelMenuOpen(false);
+                        setModeMenuOpen(false);
+                      }}
                       className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
-                      title="Attach or change workspace"
-                      aria-label="Attach"
+                      title="Add context"
+                      aria-label="Add context"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
+
+                    {attachMenuOpen && (
+                      <div className="absolute bottom-9 left-0 z-30 w-52 rounded-2xl border border-line bg-card p-1.5 shadow-xl">
+                        <div className="px-2.5 py-1.5 text-[11px] font-semibold text-ink-muted">
+                          Add Context
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            fileInputRef.current?.click();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <Paperclip className="h-4 w-4 text-ink-muted" />
+                          <span>Files</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            openSettings("environments");
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <Folder className="h-4 w-4 text-ink-muted" />
+                          <span>Folder</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setInput((prev) => `${prev}@`);
+                            inputRef.current?.focus();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <AtSign className="h-4 w-4 text-ink-muted" />
+                          <span>Mentions</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setInput((prev) => `${prev}/`);
+                            inputRef.current?.focus();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <SquarePen className="h-4 w-4 text-ink-muted" />
+                          <span>Actions</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setInspectorOpen(true);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <Globe className="h-4 w-4 text-ink-muted" />
+                          <span>Browser</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setView("plugins");
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <HardDrive className="h-4 w-4 text-ink-muted" />
+                          <span>Drive</span>
+                        </button>
+                      </div>
+                    )}
 
                     <button
                       type="button"
                       onClick={() => {
                         setModelMenuOpen((v) => !v);
                         setModeMenuOpen(false);
+                        setAttachMenuOpen(false);
                       }}
                       className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
                     >
