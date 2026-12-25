@@ -379,29 +379,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =
         Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
 
+      const NON_CHAT_PATTERN =
+        /(tts|embedding|embed|imagen|veo|aqa|whisper|audio|lyria|music|speech|transcribe|moderation|rerank|bge|clip|robotics|computer-use|native-audio|image-generation)/i;
+
+      const chatList = rawList.filter((m) => {
+        const id = (m.id ?? "").toLowerCase();
+        return id && !NON_CHAT_PATTERN.test(id);
+      });
+
+      const scoreModel = (id: string) => {
+        const s = id.toLowerCase().replace(/^models\//, "");
+        if (prov.id === "gemini") {
+          if (s === "gemini-2.5-flash") return 100;
+          if (s === "gemini-2.5-pro") return 95;
+          if (s === "gemini-2.5-flash-lite") return 92;
+          if (s === "gemini-2.0-flash") return 90;
+          if (s.startsWith("gemini-2.5-flash")) return 85;
+          if (s.startsWith("gemini-2.5-pro")) return 82;
+          if (s.startsWith("gemini-2.0-flash")) return 78;
+          if (s.startsWith("gemini-1.5-flash")) return 70;
+          if (s.startsWith("gemini-1.5-pro")) return 65;
+          if (s.includes("flash")) return 55;
+          if (s.includes("pro")) return 50;
+          return 10;
+        }
+        if (s.includes("llama-3.3-70b")) return 95;
+        if (s.includes("gpt-4o")) return 92;
+        if (s.includes("claude")) return 90;
+        if (s.includes("deepseek")) return 85;
+        if (s.includes("flash")) return 80;
+        if (s.includes("70b") || s.includes("32b")) return 70;
+        return 10;
+      };
+
+      const sortedChat = [...chatList].sort(
+        (a, b) => scoreModel(b.id ?? "") - scoreModel(a.id ?? "")
+      );
+
       const picked = onlyFree
-        ? rawList.filter((m) => {
+        ? sortedChat.filter((m) => {
             const id = (m.id ?? "").toLowerCase();
             return (
               id.includes("free") ||
               id === "big-pickle" ||
-              String(m.pricing?.prompt ?? "") === "0"
+              String(m.pricing?.prompt ?? "") === "0" ||
+              (prov.id === "gemini" && /^models\/gemini-(2\.5|2\.0|1\.5)-(flash|pro)/.test(id))
             );
           })
-        : rawList.slice(0, 12);
+        : sortedChat.slice(0, 12);
 
-      const finalList = picked.length > 0 ? picked : rawList.slice(0, 6);
+      const finalList = (picked.length > 0 ? picked : sortedChat).slice(0, 12);
       const existing = new Set(models.map((m) => `${m.base_url}::${m.model_id}`));
       let added = 0;
       let firstId: string | null = null;
 
       for (const m of finalList) {
-        const mid = (m.id ?? "").trim();
+        const rawMid = (m.id ?? "").trim();
+        const mid = prov.id === "gemini" ? rawMid.replace(/^models\//, "") : rawMid;
         if (!mid || existing.has(`${effectiveBase}::${mid}`)) continue;
         const newId = uid();
+        const displayName = (m.name || mid).trim().replace(/^models\//, "");
         onAddModel({
           id: newId,
-          name: (m.name || mid).trim(),
+          name: displayName,
           subtitle: `${onlyFree && picked.length > 0 ? "Free · " : ""}${prov.name}`,
           kind: "open_ai_compat",
           base_url: effectiveBase,
