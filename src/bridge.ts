@@ -139,30 +139,63 @@ export async function sendTurn(params: {
       },
     ];
 
+    const isGemini = endpoint.includes("generativelanguage.googleapis.com");
+    const rawModelId = model.model_id || model.name;
+    const resolvedModelId = isGemini ? rawModelId.replace(/^models\//, "") : rawModelId;
+    const includeTools = mode !== "chat";
+
     const apiMessages: Array<Record<string, unknown>> = [
       {
         role: "system",
-        content: `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed). Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`,
+        content: includeTools
+          ? `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed). Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`
+          : "You are a helpful, concise AI assistant inside Electron AI Harness.",
       },
       ...history
-        .filter((m) => m.role !== "tool")
+        .filter(
+          (m) =>
+            m.role !== "tool" &&
+            !(m.role === "assistant" && m.content.trim().startsWith("Error:"))
+        )
         .map((m) => ({ role: m.role, content: m.content })),
     ];
 
     const toolLogs: string[] = [];
 
     for (let step = 0; step < 6; step++) {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        signal,
-        body: JSON.stringify({
-          model: model.model_id || model.name,
+      const reqController = new AbortController();
+      const onOuterAbort = () => reqController.abort();
+      signal?.addEventListener("abort", onOuterAbort, { once: true });
+      const timeoutId = setTimeout(() => reqController.abort(), 35000);
+
+      let res: Response;
+      try {
+        const body: Record<string, unknown> = {
+          model: resolvedModelId,
           messages: apiMessages,
-          tools: AGENT_TOOLS,
-          tool_choice: "auto",
-        }),
-      });
+        };
+        if (includeTools) {
+          body.tools = AGENT_TOOLS;
+          body.tool_choice = "auto";
+        }
+        res = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          signal: reqController.signal,
+          body: JSON.stringify(body),
+        });
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        if (reqController.signal.aborted) {
+          throw new Error(
+            `Request timed out after 35s waiting for ${resolvedModelId}. Try starting a new conversation or switching models.`
+          );
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+        signal?.removeEventListener("abort", onOuterAbort);
+      }
 
       if (!res.ok) {
         throw new Error(`Provider error (${res.status}): ${await res.text()}`);
