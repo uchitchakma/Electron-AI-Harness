@@ -50,6 +50,13 @@ const STORAGE_WORKSPACE = "eai_harness_workspace_v1";
 const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
+const STORAGE_PROJECTS = "eai_harness_projects_v1";
+
+interface ProjectItem {
+  id: string;
+  name: string;
+  path: string;
+}
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -84,6 +91,15 @@ export default function App() {
   const [workspacePath, setWorkspacePath] = useState<string>(() =>
     loadJson<string>(STORAGE_WORKSPACE, ".")
   );
+  const [projects, setProjects] = useState<ProjectItem[]>(() => {
+    const saved = loadJson<ProjectItem[]>(STORAGE_PROJECTS, []);
+    if (saved.length > 0) return saved;
+    const initialPath = loadJson<string>(STORAGE_WORKSPACE, ".");
+    return [{ id: "default", name: projectNameFromPath(initialPath), path: initialPath }];
+  });
+  const [addingProject, setAddingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectPath, setNewProjectPath] = useState("");
   const [installedPlugins, setInstalledPlugins] = useState<string[]>(() =>
     loadJson<string[]>(STORAGE_PLUGINS, ["llama-cpp-runtime", "workspace-fs", "shell-runner"])
   );
@@ -164,6 +180,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_CONVS, JSON.stringify(conversations));
   }, [conversations]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_PROJECTS, JSON.stringify(projects));
+  }, [projects]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_WORKSPACE, JSON.stringify(workspacePath));
@@ -389,15 +409,81 @@ export default function App() {
             )}
 
             <section>
-              <div className="mb-1 px-2 text-[11px] font-medium text-ink-subtle">Projects</div>
-              <button
-                type="button"
-                onClick={() => openSettings("environments")}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
-              >
-                <Folder className="h-4 w-4 shrink-0 text-ink-muted" />
-                <span className="truncate">{projectLabel}</span>
-              </button>
+              <div className="mb-1 flex items-center justify-between px-2">
+                <span className="text-[11px] font-medium text-ink-subtle">Projects</span>
+                <button
+                  type="button"
+                  onClick={() => setAddingProject((v) => !v)}
+                  className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                  aria-label="Add project"
+                  title="Add project"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {addingProject && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const p = newProjectPath.trim() || ".";
+                    const n = newProjectName.trim() || projectNameFromPath(p);
+                    const item: ProjectItem = { id: uid(), name: n, path: p };
+                    setProjects((prev) => [...prev, item]);
+                    setWorkspacePath(item.path);
+                    setNewProjectName("");
+                    setNewProjectPath("");
+                    setAddingProject(false);
+                  }}
+                  className="mb-1.5 space-y-1.5 rounded-lg border border-line bg-card/80 p-2"
+                >
+                  <input
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    placeholder="Project name"
+                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 text-[11px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                    autoFocus
+                  />
+                  <input
+                    value={newProjectPath}
+                    onChange={(e) => setNewProjectPath(e.target.value)}
+                    placeholder="/path/to/project"
+                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[10px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                  />
+                  <div className="flex justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setAddingProject(false)}
+                      className="rounded px-2 py-0.5 text-[10px] text-ink-muted hover:bg-hover"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded bg-accent px-2 py-0.5 text-[10px] font-medium text-accent-fg"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="space-y-0.5">
+                {projects.map((proj) => (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => setWorkspacePath(proj.path)}
+                    title={proj.path}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                      proj.path === workspacePath
+                        ? "bg-hover font-medium text-ink-strong"
+                        : "text-ink hover:bg-hover/70 hover:text-ink-strong"
+                    }`}
+                  >
+                    <Folder className="h-4 w-4 shrink-0 text-ink-muted" />
+                    <span className="truncate">{proj.name}</span>
+                  </button>
+                ))}
+              </div>
             </section>
 
             <section>
