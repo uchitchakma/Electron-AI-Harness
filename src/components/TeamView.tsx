@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import {
-  ArrowRight,
+  ArrowLeft,
   Building2,
   ChevronDown,
   Play,
@@ -35,7 +35,6 @@ interface TeamViewProps {
   onDeleteOrg: () => void;
   onAddMessage: (msg: TeamMessage) => void;
   onClearMessages: () => void;
-  initialSubView?: "chat" | "manage";
 }
 
 export const TeamView: React.FC<TeamViewProps> = ({
@@ -51,14 +50,13 @@ export const TeamView: React.FC<TeamViewProps> = ({
   onDeleteOrg,
   onAddMessage,
   onClearMessages,
-  initialSubView = "chat",
 }) => {
-  const [subView, setSubView] = useState<"chat" | "manage">(initialSubView);
+  const [subView, setSubView] = useState<"chat" | "manage">("chat");
+  const [modalTeamId, setModalTeamId] = useState<string | null>(null);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
-  const [creatingAgent, setCreatingAgent] = useState(false);
-  const [name, setName] = useState("");
-  const [role, setRole] = useState("");
-  const [goal, setGoal] = useState("");
+  const [agentName, setAgentName] = useState("");
+  const [agentRole, setAgentRole] = useState("");
+  const [agentGoal, setAgentGoal] = useState("");
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
 
@@ -68,8 +66,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   );
   const mainEntry =
     allAgents.find((a) => a.member.id === organization.mainAgentId) ?? allAgents[0];
-  const activeTeam = teams.find((t) => t.id === activeTeamId) ?? teams[0];
-  const members = activeTeam?.members ?? [];
+  const modalTeam = modalTeamId ? teams.find((t) => t.id === modalTeamId) ?? null : null;
 
   const handleAddPresetTeam = (presetId: string) => {
     const preset = TEAM_PRESETS.find((p) => p.id === presetId);
@@ -96,19 +93,34 @@ export const TeamView: React.FC<TeamViewProps> = ({
     setShowPresetPicker(false);
   };
 
-  const handleDeleteTeam = (teamId: string) => {
-    onUpdateOrg((org) => {
-      const nextTeams = org.teams.filter((t) => t.id !== teamId);
-      return { ...org, teams: nextTeams };
-    });
+  const handleAddBlankTeam = () => {
+    const newId = uid();
+    const newTeam: TeamGroup = {
+      id: newId,
+      name: "New Team",
+      preset: "custom",
+      members: [],
+      connectedTeams: teams[0] ? [teams[0].id] : [],
+    };
+    onUpdateOrg((org) => ({ ...org, teams: [...org.teams, newTeam] }));
+    setModalTeamId(newId);
+    setShowPresetPicker(false);
   };
 
-  const handleToggleTeamLink = (targetTeamId: string) => {
-    if (!activeTeam || targetTeamId === activeTeam.id) return;
+  const handleDeleteTeam = (teamId: string) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.filter((t) => t.id !== teamId),
+    }));
+    if (modalTeamId === teamId) setModalTeamId(null);
+  };
+
+  const handleToggleTeamLink = (teamId: string, targetTeamId: string) => {
+    if (teamId === targetTeamId) return;
     onUpdateOrg((org) => ({
       ...org,
       teams: org.teams.map((t) => {
-        if (t.id !== activeTeam.id) return t;
+        if (t.id !== teamId) return t;
         const exists = t.connectedTeams.includes(targetTeamId);
         return {
           ...t,
@@ -120,36 +132,45 @@ export const TeamView: React.FC<TeamViewProps> = ({
     }));
   };
 
-  const handleCreateAgent = (e: React.FormEvent) => {
+  const handleAddAgent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTeam || !name.trim() || !role.trim()) return;
+    if (!modalTeam || !agentName.trim() || !agentRole.trim()) return;
     const newAgent: TeamMember = {
       id: uid(),
-      name: name.trim(),
-      role: role.trim(),
-      goal: goal.trim() || `Act as ${role.trim()} and coordinate with teammates.`,
+      name: agentName.trim(),
+      role: agentRole.trim(),
+      goal: agentGoal.trim() || `Act as ${agentRole.trim()} and help the team.`,
       enabled: true,
-      connectedTo: members[0] ? [members[0].id] : [],
+      connectedTo: [],
     };
     onUpdateOrg((org) => ({
       ...org,
       mainAgentId: org.mainAgentId ?? newAgent.id,
       teams: org.teams.map((t) =>
-        t.id === activeTeam.id ? { ...t, members: [...t.members, newAgent] } : t
+        t.id === modalTeam.id ? { ...t, members: [...t.members, newAgent] } : t
       ),
     }));
-    setName("");
-    setRole("");
-    setGoal("");
-    setCreatingAgent(false);
+    setAgentName("");
+    setAgentRole("");
+    setAgentGoal("");
   };
 
-  const handleToggleMember = (memberId: string) => {
-    if (!activeTeam) return;
+  const handleUpdateAgentGoal = (teamId: string, memberId: string, goal: string) => {
     onUpdateOrg((org) => ({
       ...org,
       teams: org.teams.map((t) =>
-        t.id === activeTeam.id
+        t.id === teamId
+          ? { ...t, members: t.members.map((m) => (m.id === memberId ? { ...m, goal } : m)) }
+          : t
+      ),
+    }));
+  };
+
+  const handleToggleAgent = (teamId: string, memberId: string) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.map((t) =>
+        t.id === teamId
           ? {
               ...t,
               members: t.members.map((m) =>
@@ -161,15 +182,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
     }));
   };
 
-  const handleDeleteMember = (memberId: string) => {
-    if (!activeTeam) return;
+  const handleDeleteAgent = (teamId: string, memberId: string) => {
     onUpdateOrg((org) => ({
       ...org,
       mainAgentId: org.mainAgentId === memberId ? null : org.mainAgentId,
       teams: org.teams.map((t) =>
-        t.id === activeTeam.id
-          ? { ...t, members: t.members.filter((m) => m.id !== memberId) }
-          : t
+        t.id === teamId ? { ...t, members: t.members.filter((m) => m.id !== memberId) } : t
       ),
     }));
   };
@@ -177,17 +195,18 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const handleRunRound = async (e: React.FormEvent) => {
     e.preventDefault();
     const goalText = topic.trim();
-    const active = members.filter((m) => m.enabled);
-    if (!activeTeam || !goalText || active.length === 0 || running) return;
+    const targetTeam = teams.find((t) => t.id === activeTeamId) ?? mainEntry?.team ?? teams[0];
+    const active = (targetTeam?.members ?? []).filter((m) => m.enabled);
+    if (!goalText || !targetTeam || active.length === 0 || running) return;
 
     setRunning(true);
     const ordered =
-      mainEntry && mainEntry.team.id === activeTeam.id
+      mainEntry && mainEntry.team.id === targetTeam.id
         ? [mainEntry.member, ...active.filter((m) => m.id !== mainEntry.member.id)]
         : active;
 
     const transcript: string[] = [
-      `ORG: ${organization.name} | MAIN AGENT: ${mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Team"} | TEAM: ${activeTeam.name}`,
+      `ORG: ${organization.name} | TEAM: ${targetTeam.name}`,
       `USER: ${goalText}`,
     ];
     onAddMessage({
@@ -203,8 +222,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
     try {
       for (const member of ordered) {
         const promptText = [
-          `You are ${member.name}, the ${member.role} on the ${activeTeam.name} team at ${organization.name}.`,
-          `Your responsibility: ${member.goal}`,
+          `You are ${member.name}, the ${member.role} on the ${targetTeam.name} team at ${organization.name}.`,
+          `Your instructions: ${member.goal}`,
           "Reply concisely in 1-2 sentences with your next action.",
           transcript.slice(-6).join("\n"),
         ].join("\n\n");
@@ -219,7 +238,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
           id: uid(),
           memberId: member.id,
           memberName: member.name,
-          memberRole: `${activeTeam.name} · ${member.role}`,
+          memberRole: `${targetTeam.name} · ${member.role}`,
           content: clean,
           created_at: new Date().toISOString(),
         });
@@ -229,10 +248,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
     }
   };
 
+  /* -------------------- NORMAL ORG CHAT -------------------- */
   if (subView === "chat") {
     return (
       <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Clean Org Chat Header */}
         <div className="flex items-center justify-between gap-4 border-b border-line/80 px-6 py-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
@@ -263,13 +282,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
               onClick={() => setSubView("manage")}
               className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
             >
-              <Users className="h-3.5 w-3.5" />
-              Manage Team
+              <Building2 className="h-3.5 w-3.5" />
+              Manage Org
             </button>
           </div>
         </div>
 
-        {/* Normal Chat Stream */}
         <div className="flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-3xl space-y-4">
             {messages.length === 0 ? (
@@ -281,8 +299,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   Chat with {mainEntry ? mainEntry.member.name : organization.name}
                 </h2>
                 <p className="mt-1 max-w-sm text-xs text-ink-muted">
-                  Send a goal to {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "your main agent"}. Click{" "}
-                  <strong>Manage Team</strong> above to add teams or agents.
+                  Send a message to {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "your main agent"}. Click{" "}
+                  <strong>Manage Org</strong> above to manage teams and agents.
                 </p>
               </div>
             ) : (
@@ -308,7 +326,6 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
         </div>
 
-        {/* Clean Chat Composer */}
         <form onSubmit={handleRunRound} className="px-6 pb-5 pt-2">
           <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-2xl border border-line bg-card/95 px-4 py-2.5 shadow-sm">
             <input
@@ -319,7 +336,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
             />
             <button
               type="submit"
-              disabled={running || !topic.trim() || members.every((m) => !m.enabled)}
+              disabled={running || !topic.trim() || allAgents.length === 0}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
               aria-label="Send message"
             >
@@ -331,6 +348,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
     );
   }
 
+  /* -------------------- MANAGE ORG -------------------- */
   return (
     <div className="flex-1 overflow-y-auto px-8 py-7">
       <div className="mx-auto max-w-4xl space-y-6">
@@ -340,30 +358,32 @@ export const TeamView: React.FC<TeamViewProps> = ({
             onClick={() => setSubView("chat")}
             className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
           >
-            ← Back to Chat
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Chat
           </button>
-          <span className="text-xs text-ink-muted">Managing <strong>{organization.name}</strong></span>
+          <span className="text-xs text-ink-muted">Manage Organization</span>
         </div>
 
-        {/* Org Header + Main Agent */}
+        {/* Basic Org Details */}
         <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent-soft text-accent">
                 <Building2 className="h-5 w-5" />
               </div>
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-subtle">
-                  Organization
+                  Organization Name
                 </div>
                 <input
                   value={organization.name}
-                  onChange={(e) =>
-                    onUpdateOrg((org) => ({ ...org, name: e.target.value }))
-                  }
+                  onChange={(e) => onUpdateOrg((org) => ({ ...org, name: e.target.value }))}
                   aria-label="Organization name"
                   className="bg-transparent text-lg font-bold text-ink-strong focus:outline-none"
                 />
+                <div className="text-[11px] text-ink-muted">
+                  {teams.length} teams · {allAgents.length} agents
+                </div>
               </div>
             </div>
 
@@ -398,272 +418,271 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   onClick={onDeleteOrg}
                   className="rounded-lg border border-line bg-canvas p-2 text-ink-subtle hover:border-red-400 hover:text-red-600"
                   title="Delete organization"
-                  aria-label="Delete organization"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
             </div>
           </div>
+        </section>
 
-          {/* Visual Flow */}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3 text-[11px] text-ink-muted">
-            <span className="rounded-full border border-line bg-canvas px-2.5 py-0.5 font-medium text-ink-strong">
-              You
-            </span>
-            <ArrowRight className="h-3 w-3 text-ink-subtle" />
-            <span className="rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
-              {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "No Main Agent"}
-            </span>
-            <ArrowRight className="h-3 w-3 text-ink-subtle" />
+        {/* Teams Grid + Add Card */}
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-ink-strong">Teams</h2>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {teams.map((t) => (
-              <button
+              <div
                 key={t.id}
-                type="button"
-                onClick={() => onSelectTeam(t.id)}
-                className={`rounded-full border px-2.5 py-0.5 transition ${
-                  t.id === activeTeam?.id
-                    ? "border-accent bg-accent font-medium text-accent-fg"
-                    : "border-line bg-canvas text-ink hover:text-ink-strong"
-                }`}
+                className="flex flex-col justify-between rounded-xl border border-line bg-card/80 p-4 shadow-sm"
               >
-                {t.name}
-              </button>
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-accent" />
+                      <h3 className="text-sm font-semibold text-ink-strong">{t.name}</h3>
+                    </div>
+                    {teams.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTeam(t.id)}
+                        className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-600"
+                        title={`Delete ${t.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-ink-muted">
+                    {t.members.length} {t.members.length === 1 ? "agent" : "agents"}
+                    {t.members.length > 0 && ` · ${t.members.map((m) => m.name).join(", ")}`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectTeam(t.id);
+                    setModalTeamId(t.id);
+                  }}
+                  className="mt-4 w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
+                >
+                  Manage Team
+                </button>
+              </div>
             ))}
+
+            {/* + Add Team Card */}
             <button
               type="button"
               onClick={() => setShowPresetPicker((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2.5 py-0.5 text-ink-subtle transition hover:border-accent hover:text-accent"
+              className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line bg-canvas/50 p-4 text-xs font-medium text-ink-muted transition hover:border-accent hover:text-accent"
             >
-              <Plus className="h-3 w-3" />
-              Add team
+              <Plus className="h-6 w-6" />
+              <span>Add Team</span>
             </button>
           </div>
 
           {showPresetPicker && (
-            <div className="mt-3 flex flex-wrap gap-2 rounded-xl border border-line bg-canvas p-3">
+            <div className="flex flex-wrap gap-2 rounded-xl border border-line bg-card/80 p-3">
               <span className="w-full text-[11px] font-medium text-ink-muted">
-                Add a preset team to <strong>{organization.name}</strong>:
+                Choose a preset or start blank:
               </span>
               {TEAM_PRESETS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => handleAddPresetTeam(p.id)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent"
+                  className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
                 >
-                  <Users className="h-3.5 w-3.5 text-accent" />
                   + {p.name}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={handleAddBlankTeam}
+                className="rounded-lg border border-dashed border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-muted hover:border-accent hover:text-ink-strong"
+              >
+                + Blank Team
+              </button>
             </div>
           )}
         </section>
+      </div>
 
-        {/* Talk to Main Agent */}
-        <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-ink-strong">
-                Talk to {mainEntry ? mainEntry.member.name : organization.name}
-              </h2>
-              <p className="text-[11px] text-ink-muted">
-                Send one goal — {mainEntry ? mainEntry.member.name : "your lead"} replies first, then{" "}
-                <strong>{activeTeam?.name ?? "your team"}</strong> follows up.
-              </p>
-            </div>
-            {messages.length > 0 && (
+      {/* -------------------- MANAGE TEAM POPUP MODAL -------------------- */}
+      {modalTeam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setModalTeamId(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <Users className="h-4 w-4 text-accent" />
+                <input
+                  value={modalTeam.name}
+                  onChange={(e) =>
+                    onUpdateOrg((org) => ({
+                      ...org,
+                      teams: org.teams.map((t) =>
+                        t.id === modalTeam.id ? { ...t, name: e.target.value } : t
+                      ),
+                    }))
+                  }
+                  className="bg-transparent text-sm font-bold text-ink-strong focus:outline-none"
+                />
+              </div>
               <button
                 type="button"
-                onClick={onClearMessages}
-                className="text-[11px] text-ink-subtle hover:text-ink-strong"
+                onClick={() => setModalTeamId(null)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
               >
-                Clear
+                <X className="h-4 w-4" />
               </button>
-            )}
-          </div>
-
-          <form onSubmit={handleRunRound} className="mb-3 flex gap-2">
-            <input
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder={`Message ${mainEntry ? mainEntry.member.name : "your team"}…`}
-              className="flex-1 rounded-xl border border-line bg-canvas px-3.5 py-2 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={running || !topic.trim() || members.every((m) => !m.enabled)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {running ? "Running…" : "Send"}
-            </button>
-          </form>
-
-          <div className="max-h-56 space-y-2 overflow-y-auto">
-            {messages.length === 0 ? (
-              <p className="py-3 text-center text-xs text-ink-subtle">
-                No messages yet — send a goal above.
-              </p>
-            ) : (
-              messages.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-line/70 bg-canvas px-3.5 py-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-ink-strong">
-                      {m.memberName}{" "}
-                      <span className="font-normal text-accent">({m.memberRole})</span>
-                    </span>
-                    <span className="text-[10px] text-ink-subtle">{relativeTime(m.created_at)}</span>
-                  </div>
-                  <p className="mt-1 leading-relaxed text-ink">{m.content}</p>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        {/* Active Team Agents */}
-        {activeTeam && (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                <span className="font-semibold text-ink-strong">{activeTeam.name}</span>
-                <span>connected with:</span>
-                {teams
-                  .filter((t) => t.id !== activeTeam.id)
-                  .map((t) => {
-                    const linked = activeTeam.connectedTeams.includes(t.id);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => handleToggleTeamLink(t.id)}
-                        className={`rounded-full border px-2.5 py-0.5 transition ${
-                          linked
-                            ? "border-accent bg-accent-soft font-medium text-ink-strong"
-                            : "border-line bg-canvas text-ink-subtle hover:text-ink-strong"
-                        }`}
-                      >
-                        {linked ? "✓ " : "+ "}
-                        {t.name}
-                      </button>
-                    );
-                  })}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCreatingAgent((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-3 py-1 text-xs font-medium text-ink-strong hover:border-accent"
-                >
-                  {creatingAgent ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                  {creatingAgent ? "Cancel" : "Add agent"}
-                </button>
-                {teams.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTeam(activeTeam.id)}
-                    className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-600"
-                    title={`Delete ${activeTeam.name}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
             </div>
 
-            {creatingAgent && (
+            {/* Modal Body */}
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Connected Teams */}
+              {teams.length > 1 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-ink-muted">Connected Teams</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {teams
+                      .filter((t) => t.id !== modalTeam.id)
+                      .map((t) => {
+                        const linked = modalTeam.connectedTeams.includes(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => handleToggleTeamLink(modalTeam.id, t.id)}
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                              linked
+                                ? "border-accent bg-accent-soft font-medium text-ink-strong"
+                                : "border-line bg-canvas text-ink-subtle hover:text-ink-strong"
+                            }`}
+                          >
+                            {linked ? "✓ " : "+ "}
+                            {t.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
+              {/* Add Agent Form */}
               <form
-                onSubmit={handleCreateAgent}
-                className="space-y-2.5 rounded-xl border border-line bg-card/85 p-4"
+                onSubmit={handleAddAgent}
+                className="space-y-2.5 rounded-xl border border-line bg-canvas p-3.5"
               >
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="text-[11px] font-semibold text-ink-strong">Add Agent</div>
+                <div className="grid gap-2 sm:grid-cols-2">
                   <input
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Agent name"
-                    className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                    value={agentName}
+                    onChange={(e) => setAgentName(e.target.value)}
+                    placeholder="Name (e.g. Devon)"
+                    className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
                     required
                   />
                   <input
-                    value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    placeholder="Role (e.g. Designer)"
-                    className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                    value={agentRole}
+                    onChange={(e) => setAgentRole(e.target.value)}
+                    placeholder="Role (e.g. QA Engineer)"
+                    className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
                     required
                   />
                 </div>
                 <textarea
                   rows={2}
-                  value={goal}
-                  onChange={(e) => setGoal(e.target.value)}
-                  placeholder="What is this agent responsible for?"
-                  className="w-full resize-none rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  value={agentGoal}
+                  onChange={(e) => setAgentGoal(e.target.value)}
+                  placeholder="Instructions / what this agent should do…"
+                  className="w-full resize-none rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
                 />
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg"
+                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg"
                   >
-                    Add to {activeTeam.name}
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Agent
                   </button>
                 </div>
               </form>
-            )}
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {members.map((m) => {
-                const isMain = mainEntry?.member.id === m.id;
-                return (
-                  <div
-                    key={m.id}
-                    className={`rounded-xl border p-4 ${
-                      isMain ? "border-accent/50 bg-accent-soft/40" : "border-line bg-card/70"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink-strong">
-                          {m.name}
-                          {isMain && (
-                            <span className="rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold uppercase text-accent-fg">
-                              Main
-                            </span>
-                          )}
+              {/* Existing Agents List */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-semibold text-ink-muted">
+                  Agents ({modalTeam.members.length})
+                </div>
+                {modalTeam.members.length === 0 ? (
+                  <p className="text-xs text-ink-subtle">No agents yet. Add one above!</p>
+                ) : (
+                  modalTeam.members.map((m) => (
+                    <div
+                      key={m.id}
+                      className="space-y-2 rounded-xl border border-line bg-canvas p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-semibold text-ink-strong">{m.name}</span>
+                          <span className="ml-1.5 text-[11px] text-accent">· {m.role}</span>
                         </div>
-                        <div className="text-[11px] font-medium text-accent">{m.role}</div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAgent(modalTeam.id, m.id)}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                              m.enabled ? "bg-accent-soft text-accent" : "bg-line/70 text-ink-muted"
+                            }`}
+                          >
+                            {m.enabled ? "Active" : "Paused"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAgent(modalTeam.id, m.id)}
+                            className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-600"
+                            aria-label={`Remove ${m.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleMember(m.id)}
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                            m.enabled ? "bg-accent-soft text-accent" : "bg-line/70 text-ink-muted"
-                          }`}
-                        >
-                          {m.enabled ? "Active" : "Paused"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMember(m.id)}
-                          className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-600"
-                          aria-label={`Remove ${m.name}`}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
+                      <textarea
+                        rows={2}
+                        value={m.goal}
+                        onChange={(e) =>
+                          handleUpdateAgentGoal(modalTeam.id, m.id, e.target.value)
+                        }
+                        className="w-full resize-none rounded-lg border border-line bg-card px-2.5 py-1.5 text-[11px] text-ink focus:border-accent focus:outline-none"
+                      />
                     </div>
-                    <p className="mt-2 text-xs leading-relaxed text-ink-muted">{m.goal}</p>
-                  </div>
-                );
-              })}
+                  ))
+                )}
+              </div>
             </div>
-          </section>
-        )}
-      </div>
+
+            {/* Modal Footer */}
+            <div className="flex justify-end border-t border-line px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setModalTeamId(null)}
+                className="rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-accent-fg"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
