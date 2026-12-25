@@ -1,13 +1,25 @@
 import React, { useState } from "react";
-import { ChevronDown, ChevronRight, Sparkles, Terminal, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Sparkles,
+  Terminal,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
 import type { Message } from "../types";
+import { relativeTime } from "../bridge";
 
 function renderInline(text: string): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
-        <strong key={i} className="font-semibold text-ink">
+        <strong key={i} className="font-semibold text-ink-strong">
           {part.slice(2, -2)}
         </strong>
       );
@@ -16,7 +28,7 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={i}
-          className="rounded bg-surface-hover px-1.5 py-0.5 font-mono text-[12px] text-accent"
+          className="rounded-md bg-sidebar/80 px-1.5 py-0.5 font-mono text-[12px] text-ink-strong"
         >
           {part.slice(1, -1)}
         </code>
@@ -29,7 +41,7 @@ function renderInline(text: string): React.ReactNode[] {
 function SimpleMarkdown({ content }: { content: string }) {
   const lines = content.split("\n");
   return (
-    <div className="space-y-2 text-[14px] leading-relaxed text-ink/95">
+    <div className="space-y-2 text-[14px] leading-relaxed text-ink-strong">
       {lines.map((line, i) => {
         if (!line.trim()) return <div key={i} className="h-1" />;
         if (line.startsWith("- ")) {
@@ -46,13 +58,17 @@ function SimpleMarkdown({ content }: { content: string }) {
   );
 }
 
-export const MessageRow: React.FC<{ message: Message }> = ({ message }) => {
-  const [thoughtOpen, setThoughtOpen] = useState(false);
+export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean }> = ({
+  message,
+  showStepsVerbose = false,
+}) => {
+  const [thoughtOpen, setThoughtOpen] = useState(showStepsVerbose);
+  const [copied, setCopied] = useState(false);
 
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl border border-surface-border bg-surface-elevated px-4 py-2.5 text-[14px] leading-relaxed text-ink">
+        <div className="max-w-[78%] rounded-2xl border border-line bg-card/95 px-4 py-2.5 text-[14px] leading-relaxed text-ink-strong shadow-sm">
           {message.content}
         </div>
       </div>
@@ -62,18 +78,18 @@ export const MessageRow: React.FC<{ message: Message }> = ({ message }) => {
   if (message.role === "tool" && message.tool_result) {
     const res = message.tool_result;
     return (
-      <div className="rounded-xl border border-surface-border bg-surface-elevated/70 px-3 py-2 text-xs">
+      <div className="rounded-xl border border-line bg-card/80 px-3.5 py-2.5 text-xs">
         <div className="flex items-center gap-2 text-ink-muted">
           {res.is_error ? (
-            <AlertCircle className="h-3.5 w-3.5 text-red-400" />
+            <AlertCircle className="h-3.5 w-3.5 text-red-600" />
           ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-accent" />
           )}
           <Terminal className="h-3 w-3" />
-          <span className="font-mono">{res.name}</span>
+          <span className="font-mono text-ink-strong">{res.name}</span>
         </div>
         {res.output && (
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-surface p-2 font-mono text-[11px] text-ink-muted">
+          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 font-mono text-[11px] text-ink">
             {res.output}
           </pre>
         )}
@@ -81,13 +97,24 @@ export const MessageRow: React.FC<{ message: Message }> = ({ message }) => {
     );
   }
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {message.thought && (
         <div className="inline-block max-w-full">
           <button
+            type="button"
             onClick={() => setThoughtOpen((prev) => !prev)}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-subtle transition hover:bg-surface-hover hover:text-ink-muted"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-hover hover:text-ink-strong"
           >
             {thoughtOpen ? (
               <ChevronDown className="h-3.5 w-3.5" />
@@ -98,7 +125,7 @@ export const MessageRow: React.FC<{ message: Message }> = ({ message }) => {
             <span>Thought</span>
           </button>
           {thoughtOpen && (
-            <div className="mt-1 rounded-xl border border-surface-border bg-surface-elevated/60 px-3 py-2 text-xs leading-relaxed text-ink-muted">
+            <div className="mt-1 rounded-xl border border-line bg-card/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
               {message.thought}
             </div>
           )}
@@ -106,6 +133,33 @@ export const MessageRow: React.FC<{ message: Message }> = ({ message }) => {
       )}
 
       {message.content && <SimpleMarkdown content={message.content} />}
+
+      <div className="flex items-center gap-2 pt-0.5 text-ink-subtle">
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="rounded p-1 transition hover:bg-hover hover:text-ink-strong"
+          title="Copy"
+          aria-label="Copy message"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          className="rounded p-1 transition hover:bg-hover hover:text-ink-strong"
+          aria-label="Good response"
+        >
+          <ThumbsUp className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          className="rounded p-1 transition hover:bg-hover hover:text-ink-strong"
+          aria-label="Poor response"
+        >
+          <ThumbsDown className="h-3.5 w-3.5" />
+        </button>
+        <span className="ml-1 text-[11px]">{relativeTime(message.created_at)}</span>
+      </div>
     </div>
   );
 };

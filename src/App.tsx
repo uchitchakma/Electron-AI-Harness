@@ -1,38 +1,50 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ChevronDown,
+  Clock,
   Cpu,
-  FolderOpen,
+  Folder,
   Globe,
-  MessageSquare,
+  LayoutGrid,
+  Mic,
+  MoreVertical,
   PanelLeft,
   PanelRight,
   Plus,
-  Settings2,
+  Search,
+  Settings,
+  Shield,
+  Sparkles,
   Square,
-  Zap,
 } from "lucide-react";
 import {
   BUNDLED_MODEL,
+  DEFAULT_AUTOMATIONS,
+  DEFAULT_SETTINGS,
+  THEME_PRESETS,
   type AgentMode,
+  type AppSettings,
+  type AutomationItem,
   type Conversation,
+  type MainView,
   type Message,
   type ModelProfile,
 } from "./types";
-import { isTauriRuntime, sendTurn, uid } from "./bridge";
+import { isTauriRuntime, relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
-import { ModelModal } from "./components/ModelModal";
+import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
+import { PluginsView } from "./components/PluginsView";
+import { AutomationsView } from "./components/AutomationsView";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
-const STORAGE_CONVS = "eai_harness_conversations_v1";
+const STORAGE_CONVS = "eai_harness_conversations_v2";
 const STORAGE_WORKSPACE = "eai_harness_workspace_v1";
-
-const STARTERS = [
-  "Inspect this project and summarize its structure",
-  "Plan a clean feature implementation step by step",
-  "Review my latest changes for bugs or edge cases",
-];
+const STORAGE_SETTINGS = "eai_harness_settings_v1";
+const STORAGE_PLUGINS = "eai_harness_plugins_v1";
+const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -43,7 +55,17 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+function projectNameFromPath(path: string): string {
+  const cleaned = path.replace(/[\\/]+$/, "");
+  if (!cleaned || cleaned === ".") return "Electron Harness";
+  return cleaned.split(/[\\/]/).pop() || "Workspace";
+}
+
 export default function App() {
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...loadJson<Partial<AppSettings>>(STORAGE_SETTINGS, {}),
+  }));
   const [models, setModels] = useState<ModelProfile[]>(() => {
     const saved = loadJson<ModelProfile[]>(STORAGE_MODELS, []);
     const hasBundled = saved.some((m) => m.id === BUNDLED_MODEL.id);
@@ -57,19 +79,52 @@ export default function App() {
   const [workspacePath, setWorkspacePath] = useState<string>(() =>
     loadJson<string>(STORAGE_WORKSPACE, ".")
   );
-  const [mode, setMode] = useState<AgentMode>("agent");
+  const [installedPlugins, setInstalledPlugins] = useState<string[]>(() =>
+    loadJson<string[]>(STORAGE_PLUGINS, ["llama-cpp-runtime", "workspace-fs", "shell-runner"])
+  );
+  const [automations, setAutomations] = useState<AutomationItem[]>(() =>
+    loadJson<AutomationItem[]>(STORAGE_AUTOMATIONS, DEFAULT_AUTOMATIONS)
+  );
+  const [view, setView] = useState<MainView>("chat");
+  const [mode, setMode] = useState<AgentMode>("turbo");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const activeModel = models.find((m) => m.id === activeModelId) ?? BUNDLED_MODEL;
   const activeConv = conversations.find((c) => c.id === activeConvId) ?? null;
+  const projectLabel = useMemo(() => projectNameFromPath(workspacePath), [workspacePath]);
+
+  // Apply live theme CSS variables
+  useEffect(() => {
+    const preset =
+      THEME_PRESETS.find((p) => p.id === settings.presetId) ?? THEME_PRESETS[0];
+    const root = document.documentElement;
+    root.style.setProperty("--bg", settings.customBg || preset.bg);
+    root.style.setProperty("--bg-sidebar", preset.sidebar);
+    root.style.setProperty("--bg-card", preset.card);
+    root.style.setProperty("--border", preset.border);
+    root.style.setProperty("--fg", settings.customFg || preset.fg);
+    root.style.setProperty("--fg-strong", preset.fgStrong);
+    root.style.setProperty("--fg-muted", preset.fgMuted);
+    root.style.setProperty("--fg-subtle", preset.fgSubtle);
+    root.style.setProperty("--accent", settings.customAccent || preset.accent);
+    root.style.setProperty("--accent-fg", preset.accentFg);
+    root.style.setProperty("--accent-soft", `${settings.customAccent || preset.accent}1f`);
+    root.style.setProperty("--font-size-base", `${settings.fontSize}px`);
+  }, [settings]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+  }, [settings]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_MODELS, JSON.stringify(models));
@@ -84,10 +139,24 @@ export default function App() {
   }, [workspacePath]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_PLUGINS, JSON.stringify(installedPlugins));
+  }, [installedPlugins]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_AUTOMATIONS, JSON.stringify(automations));
+  }, [automations]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeConv?.messages.length, busy]);
 
+  const openSettings = (tab: SettingsTab = "general") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+
   const handleNewChat = () => {
+    setView("chat");
     setActiveConvId(null);
     setInput("");
     inputRef.current?.focus();
@@ -96,6 +165,7 @@ export default function App() {
   const handleSend = async (preset?: string) => {
     const text = (preset ?? input).trim();
     if (!text || busy) return;
+    setView("chat");
 
     const userMsg: Message = {
       id: uid(),
@@ -111,7 +181,8 @@ export default function App() {
       convId = uid();
       const newConv: Conversation = {
         id: convId,
-        title: text.slice(0, 42),
+        title: text.slice(0, 40),
+        project: projectLabel,
         messages: [userMsg],
         updated_at: new Date().toISOString(),
       };
@@ -144,11 +215,7 @@ export default function App() {
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId
-            ? {
-                ...c,
-                messages: [...nextHistory, reply],
-                updated_at: new Date().toISOString(),
-              }
+            ? { ...c, messages: [...nextHistory, reply], updated_at: new Date().toISOString() }
             : c
         )
       );
@@ -162,11 +229,7 @@ export default function App() {
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId
-            ? {
-                ...c,
-                messages: [...nextHistory, errorMsg],
-                updated_at: new Date().toISOString(),
-              }
+            ? { ...c, messages: [...nextHistory, errorMsg], updated_at: new Date().toISOString() }
             : c
         )
       );
@@ -176,113 +239,225 @@ export default function App() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (settings.sendKey === "enter" && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void handleSend();
+    } else if (
+      settings.sendKey === "cmd_enter" &&
+      e.key === "Enter" &&
+      (e.metaKey || e.ctrlKey)
+    ) {
       e.preventDefault();
       void handleSend();
     }
   };
 
+  const pinnedConvs = conversations.filter((c) => c.pinned);
+  const recentConvs = conversations.filter((c) => !c.pinned);
+
   return (
-    <div className="flex h-full w-full bg-surface text-ink">
-      {/* Left Sidebar */}
+    <div className="flex h-full w-full bg-canvas text-ink">
+      {/* Left Sidebar (warm Everforest sand) */}
       {sidebarOpen && (
-        <aside className="flex w-64 shrink-0 flex-col border-r border-surface-border bg-surface-elevated">
-          <div className="flex items-center justify-between px-4 py-3.5">
-            <div className="flex items-center gap-2">
-              <div className="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
-                <Zap className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-[13px] font-semibold tracking-tight text-ink">
-                Electron AI
-              </span>
-            </div>
-            <button
-              onClick={handleNewChat}
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
-              title="New chat"
-              aria-label="New chat"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
+        <aside className="flex w-60 shrink-0 flex-col border-r border-line/80 bg-sidebar px-2.5 py-2.5">
+          {/* Primary Action */}
+          <button
+            type="button"
+            onClick={handleNewChat}
+            className="flex w-full items-center gap-2 rounded-xl border border-line/80 bg-card/85 px-3 py-2 text-[13px] font-medium text-ink-strong shadow-sm transition hover:bg-card"
+          >
+            <Plus className="h-4 w-4 text-ink-muted" />
+            <span>New Conversation</span>
+          </button>
 
-          <div className="px-3 pb-2">
+          {/* Top Nav */}
+          <nav className="mt-2 space-y-0.5">
             <button
-              onClick={() => setSettingsOpen(true)}
-              className="flex w-full items-center gap-2 rounded-lg border border-surface-border bg-surface px-2.5 py-1.5 text-left text-xs text-ink-muted transition hover:border-ink-subtle hover:text-ink"
+              type="button"
+              onClick={() => setView("automations")}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                view === "automations"
+                  ? "bg-hover font-medium text-ink-strong"
+                  : "text-ink hover:bg-hover/70"
+              }`}
             >
-              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-              <span className="truncate font-mono text-[11px]">{workspacePath}</span>
+              <Clock className="h-4 w-4 text-ink-muted" />
+              <span>Automations</span>
             </button>
-          </div>
+            <button
+              type="button"
+              onClick={() => setView("plugins")}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                view === "plugins"
+                  ? "bg-hover font-medium text-ink-strong"
+                  : "text-ink hover:bg-hover/70"
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4 text-ink-muted" />
+              <span>Plugins</span>
+            </button>
+          </nav>
 
-          <div className="flex-1 overflow-y-auto px-2 py-1">
-            {conversations.length === 0 ? (
-              <p className="px-2.5 py-4 text-xs text-ink-subtle">No conversations yet.</p>
-            ) : (
-              <div className="space-y-0.5">
-                {conversations.map((conv) => (
-                  <button
-                    key={conv.id}
-                    onClick={() => setActiveConvId(conv.id)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                      conv.id === activeConvId
-                        ? "bg-surface-hover text-ink"
-                        : "text-ink-muted hover:bg-surface-hover/60 hover:text-ink"
-                    }`}
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-                    <span className="truncate">{conv.title}</span>
-                  </button>
-                ))}
-              </div>
+          {/* Scrollable Sections */}
+          <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-0.5">
+            {pinnedConvs.length > 0 && (
+              <section>
+                <div className="mb-1 px-2 text-[11px] font-medium text-ink-subtle">Pinned</div>
+                <div className="space-y-0.5">
+                  {pinnedConvs.map((conv) => (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => {
+                        setView("chat");
+                        setActiveConvId(conv.id);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                        view === "chat" && conv.id === activeConvId
+                          ? "bg-hover font-medium text-ink-strong"
+                          : "text-ink hover:bg-hover/70"
+                      }`}
+                    >
+                      <span className="truncate">{conv.title}</span>
+                      <span className="shrink-0 text-[11px] text-ink-subtle">
+                        {relativeTime(conv.updated_at)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
+
+            <section>
+              <div className="mb-1 px-2 text-[11px] font-medium text-ink-subtle">Projects</div>
+              <button
+                type="button"
+                onClick={() => openSettings("environments")}
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
+              >
+                <Folder className="h-4 w-4 shrink-0 text-ink-muted" />
+                <span className="truncate">{projectLabel}</span>
+              </button>
+            </section>
+
+            <section>
+              <div className="mb-1 flex items-center justify-between px-2">
+                <span className="text-[11px] font-medium text-ink-subtle">Conversations</span>
+                <button
+                  type="button"
+                  onClick={handleNewChat}
+                  className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                  aria-label="New conversation"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {recentConvs.length === 0 ? (
+                <p className="px-2 py-1 text-xs text-ink-subtle">No conversations yet</p>
+              ) : (
+                <div className="space-y-0.5">
+                  {recentConvs.map((conv) => (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => {
+                        setView("chat");
+                        setActiveConvId(conv.id);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                        view === "chat" && conv.id === activeConvId
+                          ? "bg-hover font-medium text-ink-strong"
+                          : "text-ink hover:bg-hover/70"
+                      }`}
+                    >
+                      <span className="truncate">{conv.title}</span>
+                      <span className="shrink-0 text-[11px] text-ink-subtle">
+                        {relativeTime(conv.updated_at)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
 
-          <div className="border-t border-surface-border p-2.5">
+          {/* Bottom Settings */}
+          <div className="mt-2 border-t border-line/70 pt-2">
             <button
-              onClick={() => setSettingsOpen(true)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+              type="button"
+              onClick={() => openSettings("general")}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
             >
-              <Settings2 className="h-3.5 w-3.5" />
-              <span>Models & Settings</span>
+              <Settings className="h-4 w-4 text-ink-muted" />
+              <span>Settings</span>
             </button>
           </div>
         </aside>
       )}
 
       {/* Main Column */}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
         {/* Top Bar */}
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-surface-border/80 px-3">
-          <div className="flex items-center gap-2">
+        <header className="flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-sidebar/50 px-3">
+          <div className="flex min-w-0 items-center gap-1.5">
             <button
+              type="button"
               onClick={() => setSidebarOpen((v) => !v)}
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+              className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
               aria-label="Toggle sidebar"
             >
               <PanelLeft className="h-4 w-4" />
             </button>
-            <span className="truncate text-xs font-medium text-ink-muted">
-              {activeConv?.title ?? "Electron AI Harness"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
             <button
-              onClick={() => setSettingsOpen(true)}
-              className="flex items-center gap-1.5 rounded-full border border-surface-border bg-surface-elevated px-2.5 py-1 text-[11px] text-ink-muted transition hover:text-ink"
+              type="button"
+              onClick={() => setView("chat")}
+              className="hidden rounded-md p-1.5 text-ink-subtle transition hover:bg-hover hover:text-ink-strong sm:inline-flex"
+              aria-label="Back"
             >
-              {activeModel.kind === "local_gguf" ? (
-                <Cpu className="h-3 w-3 text-accent" />
-              ) : (
-                <Globe className="h-3 w-3" />
-              )}
-              <span>{activeModel.name}</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
             </button>
             <button
+              type="button"
+              className="hidden rounded-md p-1.5 text-ink-subtle transition hover:bg-hover hover:text-ink-strong sm:inline-flex"
+              aria-label="Forward"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettings("general")}
+              className="hidden rounded-md p-1.5 text-ink-subtle transition hover:bg-hover hover:text-ink-strong sm:inline-flex"
+              aria-label="Search"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+
+            <div className="ml-2 flex min-w-0 items-center gap-1.5 truncate text-[13px]">
+              <span className="text-ink-muted">{projectLabel}</span>
+              <span className="text-ink-subtle">/</span>
+              <span className="truncate font-medium text-ink-strong">
+                {view === "plugins"
+                  ? "Plugins"
+                  : view === "automations"
+                    ? "Automations"
+                    : activeConv?.title ?? "Electron AI Harness"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => openSettings("models")}
+              className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+              aria-label="More options"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => setInspectorOpen((v) => !v)}
-              className="rounded-lg p-1.5 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+              className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
               aria-label="Toggle inspector"
             >
               <PanelRight className="h-4 w-4" />
@@ -290,185 +465,273 @@ export default function App() {
           </div>
         </header>
 
-        {/* Stream */}
-        <div className="flex-1 overflow-y-auto px-6 py-8">
-          <div className="mx-auto max-w-3xl space-y-6">
-            {!activeConv || activeConv.messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center pt-20 text-center">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-surface-border bg-surface-elevated text-accent">
-                  <Zap className="h-5 w-5" />
-                </div>
-                <h1 className="text-xl font-semibold tracking-tight text-ink">
-                  What are we building?
-                </h1>
-                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-subtle">
-                  Powered by <span className="text-ink-muted">{activeModel.name}</span>
-                  {activeModel.bundled ? " (built-in 300M local model)" : ""}. Swap models anytime.
-                </p>
-
-                <div className="mt-8 grid w-full max-w-xl gap-2">
-                  {STARTERS.map((starter) => (
-                    <button
-                      key={starter}
-                      onClick={() => void handleSend(starter)}
-                      className="rounded-xl border border-surface-border bg-surface-elevated/70 px-4 py-2.5 text-left text-xs text-ink-muted transition hover:border-ink-subtle hover:bg-surface-hover hover:text-ink"
-                    >
-                      {starter}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <>
-                {activeConv.messages.map((msg) => (
-                  <MessageRow key={msg.id} message={msg} />
-                ))}
-                {busy && (
-                  <div className="flex items-center gap-2 text-xs text-ink-subtle">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
-                    Thinking...
+        {/* Body View */}
+        {view === "plugins" ? (
+          <PluginsView
+            installedIds={installedPlugins}
+            onToggleInstall={(id) =>
+              setInstalledPlugins((prev) =>
+                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+              )
+            }
+          />
+        ) : view === "automations" ? (
+          <AutomationsView
+            automations={automations}
+            onToggle={(id) =>
+              setAutomations((prev) =>
+                prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a))
+              )
+            }
+            onAdd={() =>
+              setAutomations((prev) => [
+                {
+                  id: uid(),
+                  name: "Custom check",
+                  schedule: "Daily at 10:00 AM",
+                  prompt: "Inspect recent changes and report anything noteworthy.",
+                  enabled: true,
+                  lastRun: "Never",
+                },
+                ...prev,
+              ])
+            }
+          />
+        ) : (
+          <>
+            {/* Conversation Stream */}
+            <div className="flex-1 overflow-y-auto px-6 py-8">
+              <div className="mx-auto max-w-3xl space-y-6">
+                {!activeConv || activeConv.messages.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center pt-20 text-center">
+                    <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
+                      <Sparkles className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-semibold tracking-tight text-ink-strong">
+                      Electron AI Harness
+                    </h1>
+                    <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
+                      Running with{" "}
+                      <span className="font-medium text-ink-strong">{activeModel.name}</span>
+                      {activeModel.bundled ? " (built-in 300M local model)" : ""}. Swap models
+                      anytime.
+                    </p>
                   </div>
-                )}
-              </>
-            )}
-            <div ref={bottomRef} />
-          </div>
-        </div>
-
-        {/* Floating Composer */}
-        <div className="px-6 pb-5 pt-2">
-          <div className="mx-auto max-w-3xl rounded-2xl border border-surface-border bg-surface-elevated p-3 shadow-lg">
-            <textarea
-              ref={inputRef}
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={`Ask ${activeModel.name}...`}
-              className="w-full resize-none bg-transparent text-[14px] text-ink placeholder:text-ink-subtle focus:outline-none"
-            />
-
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <div className="relative flex items-center gap-1.5">
-                {/* Model picker */}
-                <button
-                  onClick={() => setModelMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-surface-hover hover:text-ink"
-                >
-                  {activeModel.kind === "local_gguf" ? (
-                    <Cpu className="h-3.5 w-3.5 text-accent" />
-                  ) : (
-                    <Globe className="h-3.5 w-3.5" />
-                  )}
-                  <span>{activeModel.name}</span>
-                  <ChevronDown className="h-3 w-3 text-ink-subtle" />
-                </button>
-
-                {modelMenuOpen && (
-                  <div className="absolute bottom-9 left-0 z-20 w-64 rounded-xl border border-surface-border bg-surface-elevated p-1.5 shadow-xl">
-                    {models.map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => {
-                          setActiveModelId(m.id);
-                          setModelMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition ${
-                          m.id === activeModel.id
-                            ? "bg-accent-soft text-ink"
-                            : "text-ink-muted hover:bg-surface-hover hover:text-ink"
-                        }`}
-                      >
-                        {m.kind === "local_gguf" ? (
-                          <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
-                        ) : (
-                          <Globe className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-medium">{m.name}</div>
-                          <div className="truncate text-[10px] text-ink-subtle">
-                            {m.subtitle}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                    <div className="my-1 border-t border-surface-border" />
-                    <button
-                      onClick={() => {
-                        setModelMenuOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-accent transition hover:bg-surface-hover"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add or manage models
-                    </button>
-                  </div>
-                )}
-
-                {/* Mode pill */}
-                <button
-                  onClick={() => setMode((m) => (m === "agent" ? "chat" : "agent"))}
-                  className="rounded-lg border border-surface-border bg-surface px-2 py-1 text-[11px] text-ink-muted transition hover:text-ink"
-                  title="Switch between Agent and Chat mode"
-                >
-                  {mode === "agent" ? "Agent" : "Chat"}
-                </button>
-              </div>
-
-              <button
-                onClick={() => (busy ? setBusy(false) : void handleSend())}
-                disabled={!busy && !input.trim()}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-surface transition hover:opacity-90 disabled:bg-surface-hover disabled:text-ink-subtle"
-                aria-label={busy ? "Stop" : "Send"}
-              >
-                {busy ? (
-                  <Square className="h-3 w-3 fill-current" />
                 ) : (
-                  <ArrowUp className="h-4 w-4" />
+                  <>
+                    {activeConv.messages.map((msg) => (
+                      <MessageRow
+                        key={msg.id}
+                        message={msg}
+                        showStepsVerbose={settings.conversationSteps === "verbose"}
+                      />
+                    ))}
+                    {busy && (
+                      <div className="flex items-center gap-2 text-xs text-ink-muted">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+                        Thinking...
+                      </div>
+                    )}
+                  </>
                 )}
-              </button>
+                <div ref={bottomRef} />
+              </div>
             </div>
-          </div>
-        </div>
+
+            {/* Minimal Floating Composer */}
+            <div className="px-6 pb-5 pt-2">
+              <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-card/95 px-4 pb-2.5 pt-3 shadow-sm">
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="Ask anything, @ to mention, / for actions"
+                  className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                />
+
+                <div className="mt-2.5 flex items-center justify-between gap-2">
+                  {/* Left: + attach & model selector */}
+                  <div className="relative flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openSettings("environments")}
+                      className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                      title="Attach or change workspace"
+                      aria-label="Attach"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen((v) => !v);
+                        setModeMenuOpen(false);
+                      }}
+                      className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-accent" />
+                      <span>{activeModel.name}</span>
+                      {activeModel.bundled && (
+                        <span className="font-normal text-ink-muted">300M</span>
+                      )}
+                      <ChevronDown className="h-3 w-3 text-ink-subtle" />
+                    </button>
+
+                    {modelMenuOpen && (
+                      <div className="absolute bottom-9 left-0 z-20 w-64 rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                        {models.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveModelId(m.id);
+                              setModelMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition ${
+                              m.id === activeModel.id
+                                ? "bg-accent-soft text-ink-strong"
+                                : "text-ink hover:bg-hover"
+                            }`}
+                          >
+                            {m.kind === "local_gguf" ? (
+                              <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
+                            ) : (
+                              <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-medium text-ink-strong">
+                                {m.name}
+                              </div>
+                              <div className="truncate text-[10px] text-ink-muted">
+                                {m.subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                        <div className="my-1 border-t border-line" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModelMenuOpen(false);
+                            openSettings("models");
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-hover"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add or manage models
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right: Mode selector, mic, circular send button */}
+                  <div className="relative flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModeMenuOpen((v) => !v);
+                        setModelMenuOpen(false);
+                      }}
+                      className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                    >
+                      <Shield className="h-3.5 w-3.5" />
+                      <span className="capitalize">{mode}</span>
+                      <ChevronDown className="h-3 w-3 text-ink-subtle" />
+                    </button>
+
+                    {modeMenuOpen && (
+                      <div className="absolute bottom-9 right-16 z-20 w-32 rounded-xl border border-line bg-card p-1 shadow-xl">
+                        {(["turbo", "agent", "chat"] as AgentMode[]).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              setMode(m);
+                              setModeMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs capitalize transition ${
+                              m === mode
+                                ? "bg-accent-soft font-medium text-ink-strong"
+                                : "text-ink hover:bg-hover"
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                      aria-label="Voice input"
+                    >
+                      <Mic className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => (busy ? setBusy(false) : void handleSend())}
+                      disabled={!busy && !input.trim()}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
+                      aria-label={busy ? "Stop" : "Send"}
+                    >
+                      {busy ? (
+                        <Square className="h-3 w-3 fill-current" />
+                      ) : (
+                        <ArrowUp className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </main>
 
-      {/* Right Inspector */}
+      {/* Optional Right Inspector */}
       {inspectorOpen && (
-        <aside className="hidden w-72 shrink-0 flex-col border-l border-surface-border bg-surface-elevated p-4 lg:flex">
-          <h2 className="text-xs font-semibold text-ink">Session Inspector</h2>
+        <aside className="hidden w-64 shrink-0 flex-col border-l border-line/80 bg-sidebar/70 p-4 lg:flex">
+          <h2 className="text-xs font-semibold text-ink-strong">Session</h2>
           <div className="mt-4 space-y-4 text-xs">
             <div>
               <div className="text-[11px] text-ink-subtle">Runtime</div>
-              <div className="mt-1 text-ink">
-                {isTauriRuntime() ? "Tauri 2 Desktop (Rust core)" : "Browser UI"}
+              <div className="mt-0.5 text-ink-strong">
+                {isTauriRuntime() ? "Tauri 2 Desktop (Rust)" : "Browser Preview"}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-ink-subtle">Active Model</div>
-              <div className="mt-1 font-medium text-ink">{activeModel.name}</div>
-              <div className="text-[11px] text-ink-subtle">{activeModel.subtitle}</div>
+              <div className="text-[11px] text-ink-subtle">Model</div>
+              <div className="mt-0.5 font-medium text-ink-strong">{activeModel.name}</div>
+              <div className="text-[11px] text-ink-muted">{activeModel.subtitle}</div>
             </div>
             <div>
               <div className="text-[11px] text-ink-subtle">Workspace</div>
-              <div className="mt-1 truncate font-mono text-[11px] text-ink-muted">
+              <div className="mt-0.5 truncate font-mono text-[11px] text-ink">
                 {workspacePath}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-ink-subtle">Mode</div>
-              <div className="mt-1 capitalize text-ink">{mode}</div>
+              <div className="text-[11px] text-ink-subtle">Plugins active</div>
+              <div className="mt-0.5 text-ink-strong">{installedPlugins.length}</div>
             </div>
           </div>
         </aside>
       )}
 
-      <ModelModal
+      <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
+        settings={settings}
         models={models}
         activeModelId={activeModel.id}
         workspacePath={workspacePath}
         onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
         onSelectModel={setActiveModelId}
         onAddModel={(m) => setModels((prev) => [...prev, m])}
         onRemoveModel={(id) => {

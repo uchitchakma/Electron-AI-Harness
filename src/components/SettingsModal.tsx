@@ -1,0 +1,783 @@
+import React, { useMemo, useState } from "react";
+import {
+  Activity,
+  Bell,
+  Briefcase,
+  Cpu,
+  Globe,
+  Keyboard,
+  Mic,
+  Monitor,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  Sparkles,
+  Sun,
+  Terminal,
+  Trash2,
+  Wrench,
+  X,
+  FolderOpen,
+  Palette,
+} from "lucide-react";
+import {
+  MODEL_PRESETS,
+  THEME_PRESETS,
+  type AppSettings,
+  type ModelProfile,
+  type ProviderKind,
+  type ThemeMode,
+} from "../types";
+import { uid } from "../bridge";
+
+export type SettingsTab =
+  | "general"
+  | "appearance"
+  | "voice"
+  | "shortcuts"
+  | "notifications"
+  | "models"
+  | "usage"
+  | "permissions"
+  | "browser"
+  | "environments";
+
+interface SettingsModalProps {
+  open: boolean;
+  initialTab?: SettingsTab;
+  settings: AppSettings;
+  models: ModelProfile[];
+  activeModelId: string;
+  workspacePath: string;
+  onClose: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onSelectModel: (id: string) => void;
+  onAddModel: (model: ModelProfile) => void;
+  onRemoveModel: (id: string) => void;
+  onWorkspaceChange: (path: string) => void;
+}
+
+const NAV_GROUPS: Array<{
+  label: string;
+  items: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }>;
+}> = [
+  {
+    label: "PREFERENCES",
+    items: [
+      { id: "general", label: "General", icon: Settings },
+      { id: "appearance", label: "Appearance", icon: Palette },
+      { id: "voice", label: "Voice", icon: Mic },
+      { id: "shortcuts", label: "Keyboard Shortcuts", icon: Keyboard },
+      { id: "notifications", label: "Notifications", icon: Bell },
+    ],
+  },
+  {
+    label: "AGENT",
+    items: [
+      { id: "models", label: "Models", icon: Sparkles },
+      { id: "usage", label: "Usage", icon: Activity },
+      { id: "permissions", label: "Permissions", icon: Shield },
+      { id: "browser", label: "Browser", icon: Globe },
+    ],
+  },
+  {
+    label: "SYSTEM",
+    items: [{ id: "environments", label: "Environments", icon: Terminal }],
+  },
+];
+
+function Toggle({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+        checked ? "bg-accent" : "bg-line"
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform ${
+          checked ? "translate-x-6" : "translate-x-1"
+        }`}
+      />
+    </button>
+  );
+}
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: Array<{ value: T; label: React.ReactNode }>;
+  onChange: (val: T) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-xl border border-line bg-canvas p-0.5">
+      {options.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          onClick={() => onChange(opt.value)}
+          className={`rounded-lg px-2.5 py-1 text-xs transition ${
+            value === opt.value
+              ? "bg-card font-medium text-ink-strong shadow-sm"
+              : "text-ink-muted hover:text-ink-strong"
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  open,
+  initialTab = "general",
+  settings,
+  models,
+  activeModelId,
+  workspacePath,
+  onClose,
+  onUpdateSettings,
+  onSelectModel,
+  onAddModel,
+  onRemoveModel,
+  onWorkspaceChange,
+}) => {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [query, setQuery] = useState("");
+
+  // Add model form
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ProviderKind>("open_ai_compat");
+  const [modelPath, setModelPath] = useState("models/");
+  const [baseUrl, setBaseUrl] = useState("http://localhost:11434/v1");
+  const [modelId, setModelId] = useState("");
+  const [apiKey, setApiKey] = useState("");
+
+  React.useEffect(() => {
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
+
+  const filteredGroups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return NAV_GROUPS;
+    return NAV_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter((i) => i.label.toLowerCase().includes(q)),
+    })).filter((g) => g.items.length > 0);
+  }, [query]);
+
+  if (!open) return null;
+
+  const handleAddModel = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const newModel: ModelProfile = {
+      id: uid(),
+      name: name.trim(),
+      subtitle:
+        kind === "local_gguf"
+          ? "Local GGUF · llama.cpp"
+          : `OpenAI-compat · ${baseUrl.replace(/^https?:\/\//, "").split("/")[0]}`,
+      kind,
+      model_path: kind === "local_gguf" ? modelPath.trim() : undefined,
+      base_url: baseUrl.trim() || undefined,
+      model_id: modelId.trim() || name.trim(),
+      api_key: apiKey.trim() || undefined,
+      bundled: false,
+      context_length: kind === "local_gguf" ? 8192 : 32768,
+    };
+    onAddModel(newModel);
+    onSelectModel(newModel.id);
+    setName("");
+    setModelId("");
+    setApiKey("");
+  };
+
+  const applyPresetTheme = (presetId: string) => {
+    const preset = THEME_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    onUpdateSettings({
+      presetId: preset.id,
+      themeMode: preset.mode,
+      customBg: preset.bg,
+      customFg: preset.fg,
+      customAccent: preset.accent,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-[82vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Left Settings Sidebar */}
+        <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-sidebar p-3">
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-subtle" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search settings"
+              className="w-full rounded-xl border border-line bg-canvas/80 py-1.5 pl-8 pr-2.5 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+            />
+          </div>
+
+          <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+            {filteredGroups.map((group) => (
+              <div key={group.label}>
+                <div className="mb-1 px-2 text-[10px] font-semibold tracking-wider text-ink-subtle">
+                  {group.label}
+                </div>
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                          active
+                            ? "bg-hover font-medium text-ink-strong"
+                            : "text-ink hover:bg-hover/60"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-2 flex items-center gap-2.5 border-t border-line px-1 pt-3">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-fg">
+              E
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-medium text-ink-strong">Electron AI</div>
+              <div className="truncate text-[11px] text-ink-subtle">Open Source · Local</div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Content */}
+        <div className="flex min-w-0 flex-1 flex-col bg-canvas">
+          <div className="flex items-start justify-between px-8 pt-6 pb-2">
+            <div>
+              <h2 className="text-xl font-semibold text-ink-strong capitalize">
+                {tab === "shortcuts" ? "Keyboard Shortcuts" : tab}
+              </h2>
+              <p className="mt-1 text-xs text-ink-muted">
+                {tab === "general" &&
+                  "Configure your interface layout, chat input, application behavior, and workspace defaults."}
+                {tab === "appearance" &&
+                  "Configure the agent's visual theme and display preferences."}
+                {tab === "models" &&
+                  "Configure model selection, local GGUF weights, and API keys."}
+                {tab === "permissions" &&
+                  "Control how Electron AI Harness runs commands and edits files."}
+                {tab === "environments" && "Manage workspace root and local runtime settings."}
+                {["voice", "shortcuts", "notifications", "usage", "browser"].includes(tab) &&
+                  "Local harness preferences for Electron AI."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full border border-line bg-card p-1.5 text-ink-muted transition hover:text-ink-strong"
+              aria-label="Close settings"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-6 overflow-y-auto px-8 pb-8 pt-4">
+            {tab === "general" && (
+              <>
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Interface Layout</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ layout: "knowledge" })}
+                      className={`rounded-xl border p-4 text-left transition ${
+                        settings.layout === "knowledge"
+                          ? "border-accent bg-accent-soft"
+                          : "border-line bg-card/60 hover:bg-card"
+                      }`}
+                    >
+                      <Briefcase className="mb-2 h-4 w-4 text-ink-strong" />
+                      <div className="text-sm font-medium text-ink-strong">Knowledge Work</div>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        Simplified interface for research, writing, and everyday tasks.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ layout: "engineering" })}
+                      className={`rounded-xl border p-4 text-left transition ${
+                        settings.layout === "engineering"
+                          ? "border-accent bg-accent-soft"
+                          : "border-line bg-card/60 hover:bg-card"
+                      }`}
+                    >
+                      <Wrench className="mb-2 h-4 w-4 text-accent" />
+                      <div className="text-sm font-medium text-ink-strong">
+                        Software Engineering
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        Full interface for coding, developer tools, and managing agents.
+                      </p>
+                    </button>
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Input Box</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Queued messages</div>
+                        <div className="text-xs text-ink-muted">
+                          Configure when follow-up messages are sent.
+                        </div>
+                      </div>
+                      <Segmented
+                        value={settings.queueMode}
+                        onChange={(v) => onUpdateSettings({ queueMode: v })}
+                        options={[
+                          { value: "queue", label: "Queue" },
+                          { value: "immediate", label: "Send Immediately" },
+                        ]}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Send message</div>
+                        <div className="text-xs text-ink-muted">
+                          Choose which key sends a message in the chat composer.
+                        </div>
+                      </div>
+                      <Segmented
+                        value={settings.sendKey}
+                        onChange={(v) => onUpdateSettings({ sendKey: v })}
+                        options={[
+                          { value: "enter", label: "Enter" },
+                          { value: "cmd_enter", label: "Cmd+Enter" },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Application</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Prevent sleep</div>
+                        <div className="text-xs text-ink-muted">
+                          Keep the computer awake while the app is running.
+                        </div>
+                      </div>
+                      <Toggle
+                        checked={settings.preventSleep}
+                        onChange={(v) => onUpdateSettings({ preventSleep: v })}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Keep in menu bar</div>
+                        <div className="text-xs text-ink-muted">
+                          Stay accessible in the background when windows are closed.
+                        </div>
+                      </div>
+                      <Toggle
+                        checked={settings.keepInMenuBar}
+                        onChange={(v) => onUpdateSettings({ keepInMenuBar: v })}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">
+                          Automatic check for updates
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          Prompt when a new open-source release is available.
+                        </div>
+                      </div>
+                      <Toggle
+                        checked={settings.autoUpdate}
+                        onChange={(v) => onUpdateSettings({ autoUpdate: v })}
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2 text-xs font-semibold text-ink-strong">Version</h3>
+                  <div className="flex items-center justify-between rounded-xl border border-line bg-card/60 px-4 py-3 text-sm">
+                    <span className="text-ink-strong">App version</span>
+                    <span className="font-mono text-xs text-ink-muted">0.1.0</span>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {tab === "appearance" && (
+              <>
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Chat</h3>
+                  <div className="flex items-center justify-between rounded-xl border border-line bg-card/60 px-4 py-3">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Conversation steps</div>
+                      <div className="text-xs text-ink-muted">
+                        Choose how much detail is shown during a conversation.
+                      </div>
+                    </div>
+                    <Segmented
+                      value={settings.conversationSteps}
+                      onChange={(v) => onUpdateSettings({ conversationSteps: v })}
+                      options={[
+                        { value: "default", label: "Default" },
+                        { value: "verbose", label: "Verbose" },
+                      ]}
+                    />
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Appearance</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm font-medium text-ink-strong">Theme</span>
+                      <Segmented<ThemeMode>
+                        value={settings.themeMode}
+                        onChange={(mode) => {
+                          const target =
+                            mode === "dark"
+                              ? "everforest-dark"
+                              : mode === "light"
+                                ? "everforest"
+                                : settings.presetId;
+                          const preset = THEME_PRESETS.find((p) => p.id === target);
+                          onUpdateSettings({
+                            themeMode: mode,
+                            ...(preset
+                              ? {
+                                  presetId: preset.id,
+                                  customBg: preset.bg,
+                                  customFg: preset.fg,
+                                  customAccent: preset.accent,
+                                }
+                              : {}),
+                          });
+                        }}
+                        options={[
+                          { value: "system", label: <Monitor className="h-3.5 w-3.5" /> },
+                          { value: "light", label: <Sun className="h-3.5 w-3.5" /> },
+                          { value: "dark", label: <Moon className="h-3.5 w-3.5" /> },
+                        ]}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm font-medium text-ink-strong">Contrast</span>
+                      <Segmented
+                        value={settings.contrast}
+                        onChange={(v) => onUpdateSettings({ contrast: v })}
+                        options={[
+                          { value: "default", label: "Default" },
+                          { value: "strong", label: "Strong" },
+                        ]}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm font-medium text-ink-strong">Font size</span>
+                      <select
+                        value={settings.fontSize}
+                        onChange={(e) => onUpdateSettings({ fontSize: Number(e.target.value) })}
+                        className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                      >
+                        <option value={13}>13px</option>
+                        <option value={14}>14px</option>
+                        <option value={15}>15px</option>
+                        <option value={16}>16px</option>
+                      </select>
+                    </div>
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Theme Palette</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    <div className="flex items-center justify-between px-4 py-3">
+                      <span className="text-sm font-medium text-ink-strong">Preset</span>
+                      <select
+                        value={settings.presetId}
+                        onChange={(e) => applyPresetTheme(e.target.value)}
+                        className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                      >
+                        {THEME_PRESETS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {[
+                      { label: "Background", key: "customBg" as const, value: settings.customBg },
+                      { label: "Foreground", key: "customFg" as const, value: settings.customFg },
+                      { label: "Accent", key: "customAccent" as const, value: settings.customAccent },
+                    ].map((row) => (
+                      <div key={row.key} className="flex items-center justify-between px-4 py-3">
+                        <span className="text-sm font-medium text-ink-strong">{row.label}</span>
+                        <label className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2 py-1">
+                          <input
+                            type="color"
+                            value={row.value}
+                            onChange={(e) => onUpdateSettings({ [row.key]: e.target.value })}
+                            className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+                          />
+                          <span className="font-mono text-xs text-ink-strong uppercase">
+                            {row.value}
+                          </span>
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {tab === "models" && (
+              <>
+                <section>
+                  <h3 className="mb-1 text-xs font-semibold text-ink-strong">API Keys</h3>
+                  <p className="mb-2.5 text-xs text-ink-muted">
+                    Add your API key to use cloud models alongside your bundled local model.
+                  </p>
+                  <div className="flex items-center justify-between rounded-xl border border-line bg-card/60 px-4 py-3">
+                    <span className="text-sm font-medium text-ink-strong">Gemini API Key</span>
+                    <input
+                      type="password"
+                      value={settings.geminiApiKey}
+                      onChange={(e) => onUpdateSettings({ geminiApiKey: e.target.value })}
+                      placeholder="Enter API key"
+                      className="w-56 rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                  </div>
+                </section>
+
+                <section>
+                  <h3 className="mb-2.5 text-xs font-semibold text-ink-strong">Available Models</h3>
+                  <div className="space-y-2">
+                    {models.map((m) => {
+                      const active = m.id === activeModelId;
+                      return (
+                        <div
+                          key={m.id}
+                          className={`flex items-center justify-between rounded-xl border px-4 py-3 transition ${
+                            active
+                              ? "border-accent bg-accent-soft"
+                              : "border-line bg-card/60 hover:bg-card"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelectModel(m.id)}
+                            className="flex flex-1 items-center gap-3 text-left"
+                          >
+                            {m.kind === "local_gguf" ? (
+                              <Cpu className="h-4 w-4 text-accent" />
+                            ) : (
+                              <Globe className="h-4 w-4 text-ink-muted" />
+                            )}
+                            <div>
+                              <div className="flex items-center gap-2 text-sm font-medium text-ink-strong">
+                                {m.name}
+                                {m.bundled && (
+                                  <span className="rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+                                    Built-in
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-ink-muted">{m.subtitle}</div>
+                            </div>
+                          </button>
+                          {!m.bundled && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveModel(m.id)}
+                              className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-600"
+                              aria-label={`Remove ${m.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <form
+                  onSubmit={handleAddModel}
+                  className="space-y-3 rounded-xl border border-line bg-card/60 p-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-semibold text-ink-strong">Add a model</h3>
+                    <div className="flex gap-1.5">
+                      {MODEL_PRESETS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => {
+                            setName(preset.name);
+                            setKind(preset.kind);
+                            setModelPath(preset.model_path ?? "models/");
+                            setBaseUrl(preset.base_url ?? "");
+                            setModelId(preset.model_id ?? "");
+                          }}
+                          className="rounded-lg border border-line bg-canvas px-2 py-1 text-[11px] text-ink-muted hover:text-ink-strong"
+                        >
+                          {preset.name.split(" ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Display name"
+                      className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
+                      required
+                    />
+                    <select
+                      value={kind}
+                      onChange={(e) => setKind(e.target.value as ProviderKind)}
+                      className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
+                    >
+                      <option value="open_ai_compat">OpenAI-compatible API</option>
+                      <option value="local_gguf">Local GGUF (llama.cpp)</option>
+                    </select>
+                  </div>
+                  {kind === "local_gguf" && (
+                    <input
+                      type="text"
+                      value={modelPath}
+                      onChange={(e) => setModelPath(e.target.value)}
+                      placeholder="Path to .gguf weights"
+                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                  )}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={baseUrl}
+                      onChange={(e) => setBaseUrl(e.target.value)}
+                      placeholder={kind === "local_gguf" ? "Optional llama-server URL" : "Base URL"}
+                      className="rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                    <input
+                      type="text"
+                      value={modelId}
+                      onChange={(e) => setModelId(e.target.value)}
+                      placeholder="Model ID"
+                      className="rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                  </div>
+                  {kind === "open_ai_compat" && (
+                    <input
+                      type="password"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder="API key (optional for Ollama / LM Studio)"
+                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                  )}
+                  <button
+                    type="submit"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add model
+                  </button>
+                </form>
+              </>
+            )}
+
+            {tab === "permissions" && (
+              <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                <div className="flex items-center justify-between px-4 py-3">
+                  <div>
+                    <div className="text-sm font-medium text-ink-strong">Execution Policy</div>
+                    <div className="text-xs text-ink-muted">
+                      Choose when the agent asks before running commands or editing files.
+                    </div>
+                  </div>
+                  <Segmented
+                    value={settings.permissionLevel}
+                    onChange={(v) => onUpdateSettings({ permissionLevel: v })}
+                    options={[
+                      { value: "ask", label: "Ask" },
+                      { value: "balanced", label: "Balanced" },
+                      { value: "turbo", label: "Turbo" },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+
+            {tab === "environments" && (
+              <div className="rounded-xl border border-line bg-card/60 p-4">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink-strong">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Default workspace root
+                </label>
+                <input
+                  type="text"
+                  value={workspacePath}
+                  onChange={(e) => onWorkspaceChange(e.target.value)}
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                />
+              </div>
+            )}
+
+            {["voice", "shortcuts", "notifications", "usage", "browser"].includes(tab) && (
+              <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
+                This panel is ready to wire up to the Rust harness core as you add{" "}
+                <span className="font-medium text-ink-strong">{tab}</span> features.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

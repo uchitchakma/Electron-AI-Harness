@@ -11,6 +11,9 @@ models/*.gguf
 .env.*
 !.env.example
 
+# Build cache
+tsconfig.tsbuildinfo
+
 # OS / Editor
 .DS_Store
 *.log

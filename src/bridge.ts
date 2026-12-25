@@ -19,6 +19,18 @@ export function uid(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+export function relativeTime(iso: string): string {
+  const diff = Math.max(0, Date.now() - new Date(iso).getTime());
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d`;
+  return `${Math.floor(days / 30)}mo`;
+}
+
 export async function sendTurn(params: {
   model: ModelProfile;
   workspacePath: string;
@@ -27,7 +39,6 @@ export async function sendTurn(params: {
 }): Promise<Message> {
   const { model, workspacePath, history, mode } = params;
 
-  // Desktop mode: execute through the Rust harness-core engine via Tauri 2
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
       model,
@@ -38,7 +49,6 @@ export async function sendTurn(params: {
     if (last && last.role === "assistant") return last;
   }
 
-  // Browser / connected OpenAI-compatible mode
   if (model.kind === "open_ai_compat" && model.base_url?.trim()) {
     const endpoint = `${model.base_url.trim().replace(/\/+$/, "")}/chat/completions`;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -72,17 +82,16 @@ export async function sendTurn(params: {
     };
   }
 
-  // Preview mode fallback when bundled Electron AI GGUF weights aren't attached yet
   const target = model.model_path || "models/electron-ai-300m.gguf";
   return {
     id: uid(),
     role: "assistant",
-    thought: `Checked local runtime for ${model.name} (${mode} mode) in ${isTauriRuntime() ? "desktop" : "browser preview"} environment.`,
+    thought: `Checked local runtime for ${model.name} (${mode} mode) in ${isTauriRuntime() ? "desktop" : "browser"} mode.`,
     content: [
       `**${model.name}** is selected, and no local weights or \`llama-server\` endpoint are connected yet.`,
       "",
-      `- To run **${model.name}** locally, place your quantized GGUF at \`${target}\` (or point this model to a running \`llama-server\` URL in **Models**).`,
-      "- To test right now with another model, open **Models** in the bottom-left and add Ollama, LM Studio, or any OpenAI-compatible API.",
+      `- Place your quantized GGUF model at \`${target}\` (or connect a running \`llama-server\` URL in **Settings → Models**).`,
+      "- Or switch models anytime from the composer dropdown to test with Ollama, LM Studio, or any OpenAI-compatible API.",
     ].join("\n"),
     created_at: new Date().toISOString(),
   };

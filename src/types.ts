@@ -41,11 +41,135 @@ export interface Message {
 export interface Conversation {
   id: string;
   title: string;
+  project: string;
   messages: Message[];
   updated_at: string;
+  pinned?: boolean;
 }
 
-export type AgentMode = "agent" | "chat";
+export type AgentMode = "turbo" | "agent" | "chat";
+export type MainView = "chat" | "automations" | "plugins";
+export type ThemeMode = "system" | "light" | "dark";
+export type InterfaceLayout = "knowledge" | "engineering";
+
+export interface ThemePreset {
+  id: string;
+  name: string;
+  mode: "light" | "dark";
+  bg: string;
+  sidebar: string;
+  card: string;
+  border: string;
+  fg: string;
+  fgStrong: string;
+  fgMuted: string;
+  fgSubtle: string;
+  accent: string;
+  accentFg: string;
+}
+
+export interface AppSettings {
+  layout: InterfaceLayout;
+  queueMode: "queue" | "immediate";
+  sendKey: "enter" | "cmd_enter";
+  preventSleep: boolean;
+  keepInMenuBar: boolean;
+  autoUpdate: boolean;
+  conversationSteps: "default" | "verbose";
+  themeMode: ThemeMode;
+  contrast: "default" | "strong";
+  fontFamily: string;
+  fontSize: number;
+  presetId: string;
+  customBg: string;
+  customFg: string;
+  customAccent: string;
+  geminiApiKey: string;
+  permissionLevel: "ask" | "balanced" | "turbo";
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: "everforest",
+    name: "Everforest",
+    mode: "light",
+    bg: "#F8F0DC",
+    sidebar: "#E5DDC8",
+    card: "#FCF8EC",
+    border: "#D9D0B8",
+    fg: "#5C6A72",
+    fgStrong: "#374349",
+    fgMuted: "#6F7C78",
+    fgSubtle: "#8B948B",
+    accent: "#4E7525",
+    accentFg: "#FDFBF4",
+  },
+  {
+    id: "paper",
+    name: "Warm Paper",
+    mode: "light",
+    bg: "#FAF8F4",
+    sidebar: "#EFECE6",
+    card: "#FFFFFF",
+    border: "#E2DDD2",
+    fg: "#44413C",
+    fgStrong: "#1F1E1B",
+    fgMuted: "#6E6A63",
+    fgSubtle: "#8D887F",
+    accent: "#2563EB",
+    accentFg: "#FFFFFF",
+  },
+  {
+    id: "everforest-dark",
+    name: "Everforest Dark",
+    mode: "dark",
+    bg: "#232A2E",
+    sidebar: "#1D2326",
+    card: "#2B3339",
+    border: "#3A454A",
+    fg: "#D3C6AA",
+    fgStrong: "#EFE6CE",
+    fgMuted: "#9DA9A0",
+    fgSubtle: "#7A8478",
+    accent: "#A7C080",
+    accentFg: "#1E2326",
+  },
+  {
+    id: "graphite",
+    name: "Graphite Dark",
+    mode: "dark",
+    bg: "#111317",
+    sidebar: "#16191F",
+    card: "#1B1F26",
+    border: "#2A303B",
+    fg: "#C9D1DC",
+    fgStrong: "#F0F4F8",
+    fgMuted: "#93A0B2",
+    fgSubtle: "#6B7788",
+    accent: "#60A5FA",
+    accentFg: "#0F1216",
+  },
+];
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  layout: "engineering",
+  queueMode: "queue",
+  sendKey: "enter",
+  preventSleep: false,
+  keepInMenuBar: true,
+  autoUpdate: true,
+  conversationSteps: "default",
+  themeMode: "light",
+  contrast: "strong",
+  fontFamily: "Inter",
+  fontSize: 14,
+  presetId: "everforest",
+  customBg: "#F8F0DC",
+  customFg: "#5C6A72",
+  customAccent: "#4E7525",
+  geminiApiKey: "",
+  permissionLevel: "turbo",
+};
 
 export const BUNDLED_MODEL: ModelProfile = {
   id: "electron-ai-300m",
@@ -85,5 +209,87 @@ export const MODEL_PRESETS: Array<Omit<ModelProfile, "id">> = [
     model_id: "custom-gguf",
     bundled: false,
     context_length: 8192,
+  },
+];
+
+export interface PluginEntry {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  badge?: string;
+}
+
+export const PLUGIN_CATALOG: PluginEntry[] = [
+  {
+    id: "llama-cpp-runtime",
+    name: "llama.cpp Runtime",
+    description: "Run Electron AI 300M and any quantized GGUF model locally with Metal/Vulkan/CPU.",
+    category: "Core Runtime",
+    badge: "Featured",
+  },
+  {
+    id: "workspace-fs",
+    name: "Workspace Files",
+    description: "Sandboxed file reading, editing, directory listing, and diff review inside your repo.",
+    category: "Core Runtime",
+  },
+  {
+    id: "shell-runner",
+    name: "Shell Commands",
+    description: "Execute builds, tests, and git commands with configurable approval rules.",
+    category: "Core Runtime",
+  },
+  {
+    id: "mcp-bridge",
+    name: "MCP Client",
+    description: "Connect any Model Context Protocol server to extend tools and data sources.",
+    category: "Integrations",
+  },
+  {
+    id: "github-connector",
+    name: "GitHub",
+    description: "Inspect pull requests, issues, diffs, and branch status directly in chat.",
+    category: "Integrations",
+  },
+  {
+    id: "browser-preview",
+    name: "Browser Preview",
+    description: "Preview local web apps and inspect visual state during UI development.",
+    category: "Build & Test",
+  },
+  {
+    id: "web-search",
+    name: "Web Search",
+    description: "Look up live docs and references when your local model needs fresh facts.",
+    category: "Build & Test",
+  },
+];
+
+export interface AutomationItem {
+  id: string;
+  name: string;
+  schedule: string;
+  prompt: string;
+  enabled: boolean;
+  lastRun: string;
+}
+
+export const DEFAULT_AUTOMATIONS: AutomationItem[] = [
+  {
+    id: "daily-repo-health",
+    name: "Daily repo health check",
+    schedule: "Every day at 9:00 AM",
+    prompt: "Check git status, run tests, and summarize any failing checks or TODOs.",
+    enabled: false,
+    lastRun: "Never",
+  },
+  {
+    id: "pr-summary",
+    name: "Weekly changelog draft",
+    schedule: "Fridays at 5:00 PM",
+    prompt: "Summarize commits from the past 7 days into clean release notes.",
+    enabled: false,
+    lastRun: "Never",
   },
 ];
