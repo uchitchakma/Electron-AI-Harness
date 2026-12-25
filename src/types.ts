@@ -293,30 +293,167 @@ export interface TeamMessage {
   created_at: string;
 }
 
-export const DEFAULT_TEAM: TeamMember[] = [
+export interface TeamGroup {
+  id: string;
+  name: string;
+  preset: string;
+  members: TeamMember[];
+  connectedTeams: string[];
+}
+
+export const TEAM_PRESETS: Array<{ id: string; name: string; members: TeamMember[] }> = [
   {
-    id: "ceo",
-    name: "Aria",
-    role: "CEO",
-    goal: "Break down high-level goals into clear tasks and coordinate the team.",
-    enabled: true,
-    connectedTo: ["finance", "access"],
+    id: "executive",
+    name: "Executive",
+    members: [
+      {
+        id: "ceo",
+        name: "Aria",
+        role: "CEO",
+        goal: "Break down high-level goals into clear tasks and coordinate all teams.",
+        enabled: true,
+        connectedTo: ["finance", "access"],
+      },
+      {
+        id: "finance",
+        name: "Ravi",
+        role: "Finance Manager",
+        goal: "Track budgets, cloud/GPU costs, credit burn rate, and ROI.",
+        enabled: true,
+        connectedTo: ["ceo"],
+      },
+      {
+        id: "access",
+        name: "Maya",
+        role: "Access Manager",
+        goal: "Guard credentials, permissions, API keys, and workspace security.",
+        enabled: true,
+        connectedTo: ["ceo"],
+      },
+    ],
   },
   {
-    id: "finance",
-    name: "Ravi",
-    role: "Finance Manager",
-    goal: "Track budgets, cloud/GPU costs, credit burn rate, and cost efficiency.",
-    enabled: true,
-    connectedTo: ["ceo"],
+    id: "marketing",
+    name: "Marketing",
+    members: [
+      {
+        id: "mkt-lead",
+        name: "Zara",
+        role: "Growth Lead",
+        goal: "Plan campaigns, launches, and conversion funnels across channels.",
+        enabled: true,
+        connectedTo: ["mkt-copy", "mkt-social"],
+      },
+      {
+        id: "mkt-copy",
+        name: "Leo",
+        role: "Copywriter",
+        goal: "Write clear landing page copy, ads, emails, and product announcements.",
+        enabled: true,
+        connectedTo: ["mkt-lead"],
+      },
+      {
+        id: "mkt-social",
+        name: "Nia",
+        role: "Social Manager",
+        goal: "Draft engaging posts, threads, and short-form video hooks.",
+        enabled: true,
+        connectedTo: ["mkt-lead"],
+      },
+    ],
   },
   {
-    id: "access",
-    name: "Maya",
-    role: "Access Manager",
-    goal: "Guard credentials, permissions, API keys, and workspace security boundaries.",
-    enabled: true,
-    connectedTo: ["ceo"],
+    id: "seo",
+    name: "SEO",
+    members: [
+      {
+        id: "seo-strat",
+        name: "Kiran",
+        role: "SEO Strategist",
+        goal: "Pick target keywords, search intent, and hub-and-spoke site architecture.",
+        enabled: true,
+        connectedTo: ["seo-content", "seo-tech"],
+      },
+      {
+        id: "seo-content",
+        name: "Elena",
+        role: "Content Writer",
+        goal: "Draft structured briefs, titles, meta descriptions, and internal links.",
+        enabled: true,
+        connectedTo: ["seo-strat"],
+      },
+      {
+        id: "seo-tech",
+        name: "Sam",
+        role: "Technical SEO",
+        goal: "Audit crawlability, Core Web Vitals, canonicals, and schema markup.",
+        enabled: true,
+        connectedTo: ["seo-strat"],
+      },
+    ],
+  },
+  {
+    id: "tech",
+    name: "Tech Team",
+    members: [
+      {
+        id: "tech-lead",
+        name: "Devon",
+        role: "Tech Lead",
+        goal: "Design clean architecture, break down specs, and review PRs.",
+        enabled: true,
+        connectedTo: ["tech-dev", "tech-qa"],
+      },
+      {
+        id: "tech-dev",
+        name: "Priya",
+        role: "Full-Stack Dev",
+        goal: "Implement features across backend, frontend, APIs, and databases.",
+        enabled: true,
+        connectedTo: ["tech-lead", "tech-qa"],
+      },
+      {
+        id: "tech-qa",
+        name: "Omar",
+        role: "QA Engineer",
+        goal: "Write tests, verify edge cases, and report bugs clearly.",
+        enabled: true,
+        connectedTo: ["tech-lead", "tech-dev"],
+      },
+    ],
+  },
+];
+
+export const DEFAULT_TEAM: TeamMember[] = TEAM_PRESETS[0].members;
+
+export const DEFAULT_TEAM_GROUPS: TeamGroup[] = [
+  {
+    id: "exec-group",
+    name: "Executive",
+    preset: "executive",
+    members: TEAM_PRESETS[0].members,
+    connectedTeams: ["tech-group", "mkt-group"],
+  },
+  {
+    id: "tech-group",
+    name: "Tech Team",
+    preset: "tech",
+    members: TEAM_PRESETS[3].members,
+    connectedTeams: ["exec-group"],
+  },
+  {
+    id: "mkt-group",
+    name: "Marketing",
+    preset: "marketing",
+    members: TEAM_PRESETS[1].members,
+    connectedTeams: ["exec-group", "seo-group"],
+  },
+  {
+    id: "seo-group",
+    name: "SEO",
+    preset: "seo",
+    members: TEAM_PRESETS[2].members,
+    connectedTeams: ["mkt-group"],
   },
 ];
 

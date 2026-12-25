@@ -29,7 +29,7 @@ import {
   BUNDLED_MODEL,
   DEFAULT_AUTOMATIONS,
   DEFAULT_SETTINGS,
-  DEFAULT_TEAM,
+  DEFAULT_TEAM_GROUPS,
   THEME_PRESETS,
   type AgentMode,
   type AppSettings,
@@ -38,7 +38,7 @@ import {
   type MainView,
   type Message,
   type ModelProfile,
-  type TeamMember,
+  type TeamGroup,
   type TeamMessage,
 } from "./types";
 import { relativeTime, sendTurn, uid } from "./bridge";
@@ -56,7 +56,8 @@ const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 const STORAGE_PROJECTS = "eai_harness_projects_v1";
-const STORAGE_TEAM = "eai_harness_team_v1";
+const STORAGE_ORG_NAME = "eai_harness_org_name_v1";
+const STORAGE_TEAM_GROUPS = "eai_harness_team_groups_v1";
 const STORAGE_TEAM_MSGS = "eai_harness_team_msgs_v1";
 
 interface ProjectItem {
@@ -113,8 +114,11 @@ export default function App() {
   const [automations, setAutomations] = useState<AutomationItem[]>(() =>
     loadJson<AutomationItem[]>(STORAGE_AUTOMATIONS, DEFAULT_AUTOMATIONS)
   );
-  const [team, setTeam] = useState<TeamMember[]>(() =>
-    loadJson<TeamMember[]>(STORAGE_TEAM, DEFAULT_TEAM)
+  const [orgName, setOrgName] = useState<string>(() =>
+    loadJson<string>(STORAGE_ORG_NAME, "UCDREAMS")
+  );
+  const [teamGroups, setTeamGroups] = useState<TeamGroup[]>(() =>
+    loadJson<TeamGroup[]>(STORAGE_TEAM_GROUPS, DEFAULT_TEAM_GROUPS)
   );
   const [teamMessages, setTeamMessages] = useState<TeamMessage[]>(() =>
     loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
@@ -199,8 +203,12 @@ export default function App() {
   }, [projects]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_TEAM, JSON.stringify(team));
-  }, [team]);
+    localStorage.setItem(STORAGE_ORG_NAME, JSON.stringify(orgName));
+  }, [orgName]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_TEAM_GROUPS, JSON.stringify(teamGroups));
+  }, [teamGroups]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_TEAM_MSGS, JSON.stringify(teamMessages));
@@ -656,20 +664,14 @@ export default function App() {
           />
         ) : view === "team" ? (
           <TeamView
-            members={team}
+            orgName={orgName}
+            teams={teamGroups}
             messages={teamMessages}
             activeModel={activeModel}
             workspacePath={workspacePath}
             mode={mode}
-            onAddMember={(m) => setTeam((prev) => [...prev, m])}
-            onToggleMember={(id) =>
-              setTeam((prev) =>
-                prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m))
-              )
-            }
-            onDeleteMember={(id) =>
-              setTeam((prev) => prev.filter((m) => m.id !== id))
-            }
+            onOrgNameChange={setOrgName}
+            onUpdateTeams={setTeamGroups}
             onAddMessage={(msg) => setTeamMessages((prev) => [...prev, msg])}
             onClearMessages={() => setTeamMessages([])}
           />
