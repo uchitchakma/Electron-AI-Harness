@@ -103,9 +103,12 @@ export async function sendTurn(params: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
-          n_predict: 256,
-          temperature: 0.4,
+          n_predict: 512,
+          temperature: 0.65,
           top_k: 40,
+          top_p: 0.92,
+          repeat_penalty: 1.15,
+          repeat_last_n: 64,
           stop: ["<|end|>", "<|user|>"],
         }),
       });
