@@ -58,7 +58,7 @@ const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
 const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 const STORAGE_PROJECTS = "eai_harness_projects_v1";
-const STORAGE_ORGS = "eai_harness_orgs_v1";
+const STORAGE_ORGS = "eai_harness_orgs_v2";
 const STORAGE_TEAM_MSGS = "eai_harness_team_msgs_v1";
 
 interface ProjectItem {
