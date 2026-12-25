@@ -106,23 +106,28 @@ function parseSegments(content: string): Segment[] {
   if (last < content.length) {
     const tail = content.slice(last).trim();
     if (tail) {
-      // Auto-box unfenced code replies from small models (e.g. raw `def is_prime(n): ...`)
-      const looksLikeRawCode =
-        segments.length === 0 &&
-        tail.includes("\n") &&
-        /^(?:def |class |import |from |function |const |let |var |public class |#include |<!doctype html>|<html)/i.test(
+      // Auto-box unfenced code replies from small models (e.g. raw `def ...`, `if (...) { ... }`)
+      const hasCodeStart =
+        /^(?:def |class |import |from |function |const |let |var |public class |#include |<!doctype html>|<html|if\s*\(|for\s*\(|while\s*\(|console\.log\(|print\(|return\b)/i.test(
           tail
         );
+      const hasCodeLines =
+        (tail.includes("{") && tail.includes("}")) ||
+        (tail.match(/;\s*$/gm)?.length ?? 0) >= 2 ||
+        /console\.log\(|\bdef\s+\w+\(/.test(tail);
+      const looksLikeRawCode = segments.length === 0 && tail.includes("\n") && (hasCodeStart || hasCodeLines);
       if (looksLikeRawCode) {
-        const lang = /^(?:def |class |import |from )/m.test(tail)
+        const lang = /^(?:def |class |import |from |print\()/m.test(tail)
           ? "python"
-          : /^(?:<!doctype html>|<html)/i.test(tail)
-            ? "html"
-            : /^#include/m.test(tail)
-              ? "c"
-              : /^public class/m.test(tail)
-                ? "java"
-                : "code";
+          : /console\.log\(|\b(?:const|let|var|function)\b/.test(tail)
+            ? "javascript"
+            : /^(?:<!doctype html>|<html)/i.test(tail)
+              ? "html"
+              : /^#include/m.test(tail)
+                ? "c"
+                : /^public class/m.test(tail)
+                  ? "java"
+                  : "code";
         segments.push({ kind: "code", language: lang, code: tail });
       } else {
         segments.push({ kind: "text", text: tail });
