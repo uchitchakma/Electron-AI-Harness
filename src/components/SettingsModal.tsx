@@ -167,6 +167,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [baseUrl, setBaseUrl] = useState("http://localhost:11434/v1");
   const [modelId, setModelId] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [fetchingFree, setFetchingFree] = useState(false);
+  const [fetchStatus, setFetchStatus] = useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) setTab(initialTab);
@@ -206,6 +208,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setName("");
     setModelId("");
     setApiKey("");
+  };
+
+  const handleLoadFreeModels = async () => {
+    const cleanBase = baseUrl.trim().replace(/\/+$/, "");
+    if (!cleanBase) {
+      setFetchStatus("Enter a Base URL first (e.g. https://opencode.ai/zen/v1).");
+      return;
+    }
+    setFetchingFree(true);
+    setFetchStatus(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`;
+      const res = await fetch(`${cleanBase}/models`, { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const rawList: Array<{ id?: string; name?: string; pricing?: { prompt?: string } }> =
+        Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
+
+      const freeList = rawList.filter((m) => {
+        const id = (m.id ?? "").toLowerCase();
+        return (
+          id.includes("free") ||
+          id === "big-pickle" ||
+          String(m.pricing?.prompt ?? "") === "0"
+        );
+      });
+
+      const host = cleanBase.replace(/^https?:\/\//, "").split("/")[0];
+      const existingIds = new Set(models.map((m) => `${m.base_url}::${m.model_id}`));
+      let added = 0;
+      let firstAddedId: string | null = null;
+
+      for (const m of freeList) {
+        const mid = (m.id ?? "").trim();
+        if (!mid) continue;
+        if (existingIds.has(`${cleanBase}::${mid}`)) continue;
+        const newId = uid();
+        const profile: ModelProfile = {
+          id: newId,
+          name: (m.name || mid).trim(),
+          subtitle: `Free · ${host}`,
+          kind: "open_ai_compat",
+          base_url: cleanBase,
+          model_id: mid,
+          api_key: apiKey.trim() || undefined,
+          bundled: false,
+          context_length: 32768,
+        };
+        onAddModel(profile);
+        if (!firstAddedId) firstAddedId = newId;
+        added++;
+      }
+
+      if (firstAddedId) onSelectModel(firstAddedId);
+      setFetchStatus(
+        added > 0
+          ? `Added ${added} free model${added === 1 ? "" : "s"} from ${host}!`
+          : freeList.length > 0
+            ? `All ${freeList.length} free models from ${host} are already added.`
+            : `Found ${rawList.length} models on ${host}, none tagged free.`
+      );
+    } catch (err) {
+      setFetchStatus(
+        `Failed to fetch models: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setFetchingFree(false);
+    }
   };
 
   const applyPresetTheme = (presetId: string) => {
@@ -648,9 +719,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onSubmit={handleAddModel}
                   className="space-y-3 rounded-xl border border-line bg-card/60 p-4"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-ink-strong">Add a model</h3>
-                    <div className="flex gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-ink-strong">Add a model / Provider</h3>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setName("OpenCode Free");
+                          setKind("open_ai_compat");
+                          setBaseUrl("https://opencode.ai/zen/v1");
+                          setModelId("deepseek-v4.1-flash-free");
+                          setFetchStatus(null);
+                        }}
+                        className="rounded-lg border border-accent/40 bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent hover:opacity-90"
+                      >
+                        OpenCode
+                      </button>
                       {MODEL_PRESETS.map((preset) => (
                         <button
                           key={preset.name}
@@ -721,13 +805,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
                     />
                   )}
-                  <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add model
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add model
+                    </button>
+                    {kind === "open_ai_compat" && (
+                      <button
+                        type="button"
+                        disabled={fetchingFree}
+                        onClick={() => void handleLoadFreeModels()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-3.5 py-2 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent disabled:opacity-50"
+                      >
+                        {fetchingFree ? "Loading…" : "Load Free Models"}
+                      </button>
+                    )}
+                  </div>
+                  {fetchStatus && (
+                    <p className="text-[11px] text-ink-muted">{fetchStatus}</p>
+                  )}
                 </form>
               </>
             )}
