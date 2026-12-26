@@ -218,6 +218,7 @@ export default function App() {
   const [view, setView] = useState<MainView>("chat");
   const [mode, setMode] = useState<AgentMode>("turbo");
   const [input, setInput] = useState("");
+  const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -369,13 +370,15 @@ export default function App() {
 
   const handleSend = async (preset?: string) => {
     const text = (preset ?? input).trim();
-    if (!text || busy) return;
+    const images = preset ? [] : [...attachedImages];
+    if ((!text && images.length === 0) || busy) return;
     setView("chat");
 
     const userMsg: Message = {
       id: uid(),
       role: "user",
-      content: text,
+      content: text || "(screenshot attached)",
+      images: images.length > 0 ? images : undefined,
       created_at: new Date().toISOString(),
     };
 
@@ -408,6 +411,7 @@ export default function App() {
     }
 
     setInput("");
+    setAttachedImages([]);
     setBusy(true);
 
     const streamId = uid();
@@ -993,13 +997,51 @@ export default function App() {
             {/* Minimal Floating Composer */}
             <div className="px-6 pb-5 pt-2">
               <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-card/95 px-4 pb-2.5 pt-3 shadow-sm">
+                {attachedImages.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {attachedImages.map((src, idx) => (
+                      <div key={idx} className="group relative">
+                        <img
+                          src={src}
+                          alt={`Attachment ${idx + 1}`}
+                          className="h-16 w-16 rounded-lg border border-line object-cover shadow-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-ink-strong text-canvas shadow"
+                          aria-label="Remove image"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   ref={inputRef}
                   rows={1}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask anything, @ to mention, / for actions"
+                  onPaste={(e) => {
+                    const items = Array.from(e.clipboardData?.items ?? []);
+                    const imgItems = items.filter((it) => it.type.startsWith("image/"));
+                    if (imgItems.length === 0) return;
+                    e.preventDefault();
+                    for (const it of imgItems) {
+                      const file = it.getAsFile();
+                      if (!file) continue;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === "string") {
+                          setAttachedImages((prev) => [...prev, reader.result as string]);
+                        }
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  placeholder="Ask anything, paste a screenshot, @ to mention, / for actions"
                   className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
                 />
 
@@ -1009,11 +1051,23 @@ export default function App() {
                     <input
                       ref={fileInputRef}
                       type="file"
+                      accept="*/*"
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = "";
                         if (!file) return;
+                        if (file.type.startsWith("image/")) {
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            if (typeof reader.result === "string") {
+                              setAttachedImages((prev) => [...prev, reader.result as string]);
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                          inputRef.current?.focus();
+                          return;
+                        }
                         try {
                           const text = await file.text();
                           const snippet = text.length > 1500 ? `${text.slice(0, 1500)}\n…(truncated)` : text;
@@ -1248,7 +1302,7 @@ export default function App() {
                           void handleSend();
                         }
                       }}
-                      disabled={!busy && !input.trim()}
+                      disabled={!busy && !input.trim() && attachedImages.length === 0}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
                       aria-label={busy ? "Stop" : "Send"}
                     >

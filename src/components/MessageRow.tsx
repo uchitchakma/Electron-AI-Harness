@@ -6,13 +6,20 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileCode2,
+  FolderSearch,
+  GitBranch,
+  Globe,
+  Search,
   Sparkles,
   Terminal,
   ThumbsDown,
   ThumbsUp,
+  Users,
 } from "lucide-react";
-import type { Message } from "../types";
+import type { Message, ToolResult } from "../types";
 import { relativeTime } from "../bridge";
+import { formatToolTarget } from "../agent/tools";
 
 function renderInline(text: string): React.ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
@@ -234,6 +241,99 @@ function SimpleMarkdown({ content }: { content: string }) {
   );
 }
 
+function toolIcon(name: string) {
+  if (name === "run_command") return <Terminal className="h-3.5 w-3.5 shrink-0" />;
+  if (name === "grep" || name === "glob") return <Search className="h-3.5 w-3.5 shrink-0" />;
+  if (name === "list_dir") return <FolderSearch className="h-3.5 w-3.5 shrink-0" />;
+  if (name === "git_status" || name === "git_diff") return <GitBranch className="h-3.5 w-3.5 shrink-0" />;
+  if (name === "web_search" || name === "fetch_url") return <Globe className="h-3.5 w-3.5 shrink-0" />;
+  if (name === "spawn_subagent") return <Users className="h-3.5 w-3.5 shrink-0" />;
+  return <FileCode2 className="h-3.5 w-3.5 shrink-0" />;
+}
+
+function DiffView({ diff }: { diff: string }) {
+  const lines = diff.split("\n");
+  return (
+    <pre className="mt-1.5 max-h-60 overflow-auto rounded-lg border border-line/70 bg-canvas p-2 font-mono text-[11px] leading-relaxed">
+      {lines.map((line, i) => {
+        const isAdd = line.startsWith("+") && !line.startsWith("+++");
+        const isDel = line.startsWith("-") && !line.startsWith("---");
+        const isHdr = line.startsWith("@@") || line.startsWith("---") || line.startsWith("+++");
+        const cls = isAdd
+          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          : isDel
+            ? "bg-red-500/10 text-red-700 dark:text-red-300"
+            : isHdr
+              ? "text-ink-subtle font-semibold"
+              : "text-ink";
+        return (
+          <div key={i} className={`whitespace-pre px-1 ${cls}`}>
+            {line || " "}
+          </div>
+        );
+      })}
+    </pre>
+  );
+}
+
+function ToolStepCard({ step, defaultOpen = false }: { step: ToolResult; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(
+    defaultOpen || step.is_error || Boolean(step.diff) || Boolean(step.screenshot) || step.name === "update_plan"
+  );
+  const target = formatToolTarget(step.name, step.args);
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-card/75 text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left transition hover:bg-hover/60"
+      >
+        {open ? (
+          <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
+        ) : (
+          <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
+        )}
+        {step.is_error ? (
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
+        ) : (
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+        )}
+        <span className="text-ink-muted">{toolIcon(step.name)}</span>
+        <span className="font-mono font-semibold text-ink-strong">{step.name}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-muted">{target}</span>
+        {step.summary && (
+          <span className="shrink-0 rounded-md bg-sidebar/80 px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+            {step.summary}
+          </span>
+        )}
+        {typeof step.duration_ms === "number" && (
+          <span className="shrink-0 text-[10px] tabular-nums text-ink-subtle">{step.duration_ms}ms</span>
+        )}
+      </button>
+      {open && (
+        <div className="border-t border-line/70 px-3 py-2">
+          {step.screenshot ? (
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-ink-muted">{step.output}</div>
+              <img
+                src={step.screenshot}
+                alt="Browser screenshot"
+                className="max-h-80 w-auto rounded-lg border border-line object-contain shadow-sm"
+              />
+            </div>
+          ) : step.diff ? (
+            <DiffView diff={step.diff} />
+          ) : (
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 font-mono text-[11px] leading-relaxed text-ink">
+              {step.output || "(no output)"}
+            </pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean }> = ({
   message,
   showStepsVerbose = false,
@@ -243,34 +343,30 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
 
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[78%] rounded-2xl border border-line bg-card/95 px-4 py-2.5 text-[14px] leading-relaxed text-ink-strong shadow-sm">
-          {message.content}
-        </div>
+      <div className="flex flex-col items-end gap-1.5">
+        {message.images && message.images.length > 0 && (
+          <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
+            {message.images.map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt={`Attached screenshot ${i + 1}`}
+                className="max-h-56 rounded-xl border border-line object-contain shadow-sm"
+              />
+            ))}
+          </div>
+        )}
+        {message.content && (
+          <div className="max-w-[78%] rounded-2xl border border-line bg-card/95 px-4 py-2.5 text-[14px] leading-relaxed text-ink-strong shadow-sm">
+            {message.content}
+          </div>
+        )}
       </div>
     );
   }
 
   if (message.role === "tool" && message.tool_result) {
-    const res = message.tool_result;
-    return (
-      <div className="rounded-xl border border-line bg-card/80 px-3.5 py-2.5 text-xs">
-        <div className="flex items-center gap-2 text-ink-muted">
-          {res.is_error ? (
-            <AlertCircle className="h-3.5 w-3.5 text-red-600" />
-          ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent" />
-          )}
-          <Terminal className="h-3 w-3" />
-          <span className="font-mono text-ink-strong">{res.name}</span>
-        </div>
-        {res.output && (
-          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-canvas p-2 font-mono text-[11px] text-ink">
-            {res.output}
-          </pre>
-        )}
-      </div>
-    );
+    return <ToolStepCard step={message.tool_result} defaultOpen={showStepsVerbose} />;
   }
 
   const handleCopy = async () => {
@@ -301,10 +397,18 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
             <span>Thought</span>
           </button>
           {thoughtOpen && (
-            <div className="mt-1 rounded-xl border border-line bg-card/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
+            <div className="mt-1 whitespace-pre-wrap rounded-xl border border-line bg-card/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
               {message.thought}
             </div>
           )}
+        </div>
+      )}
+
+      {message.tool_steps && message.tool_steps.length > 0 && (
+        <div className="space-y-1.5">
+          {message.tool_steps.map((step) => (
+            <ToolStepCard key={step.tool_call_id} step={step} defaultOpen={showStepsVerbose} />
+          ))}
         </div>
       )}
 

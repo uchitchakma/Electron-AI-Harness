@@ -1,5 +1,7 @@
-import type { AgentMode, Message, ModelProfile } from "./types";
+import type { AgentMode, Message, ModelProfile, ToolResult } from "./types";
 import { buildActiveSkillsPrompt } from "./skills";
+import { BUILTIN_TOOL_SPECS, executeRemoteTool } from "./agent/tools";
+import { evaluatePermission } from "./agent/permissions";
 
 declare global {
   interface Window {
@@ -71,99 +73,6 @@ export async function sendTurn(params: {
       headers.Authorization = `Bearer ${model.api_key.trim()}`;
     }
 
-    const AGENT_TOOLS = [
-      {
-        type: "function",
-        function: {
-          name: "list_dir",
-          description: "List files and folders at a path (workspace-relative or ~/Downloads).",
-          parameters: {
-            type: "object",
-            properties: { path: { type: "string", description: "Directory path, e.g. '.' or '~/Downloads'." } },
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "read_file",
-          description: "Read a UTF-8 text file.",
-          parameters: {
-            type: "object",
-            properties: { path: { type: "string" } },
-            required: ["path"],
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "write_file",
-          description: "Create or overwrite a UTF-8 text file.",
-          parameters: {
-            type: "object",
-            properties: {
-              path: { type: "string" },
-              content: { type: "string" },
-            },
-            required: ["path", "content"],
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "edit_file",
-          description: "Replace an exact text snippet in a file.",
-          parameters: {
-            type: "object",
-            properties: {
-              path: { type: "string" },
-              target: { type: "string" },
-              replacement: { type: "string" },
-            },
-            required: ["path", "target", "replacement"],
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "run_command",
-          description: "Execute a shell command on the user's machine (e.g. npm create vite, ls, pytest).",
-          parameters: {
-            type: "object",
-            properties: { command: { type: "string" } },
-            required: ["command"],
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "web_search",
-          description: "Search the live internet (DuckDuckGo) and return top titles, URLs, and snippets.",
-          parameters: {
-            type: "object",
-            properties: { query: { type: "string", description: "Search query." } },
-            required: ["query"],
-          },
-        },
-      },
-      {
-        type: "function",
-        function: {
-          name: "fetch_url",
-          description: "Fetch a public http/https webpage or JSON endpoint and return readable text.",
-          parameters: {
-            type: "object",
-            properties: { url: { type: "string", description: "Full http:// or https:// URL." } },
-            required: ["url"],
-          },
-        },
-      },
-    ];
-
     const isGemini = endpoint.includes("generativelanguage.googleapis.com");
     const rawModelId = model.model_id || model.name;
     const resolvedModelId = isGemini ? rawModelId.replace(/^models\//, "") : rawModelId;
@@ -174,7 +83,7 @@ export async function sendTurn(params: {
       {
         role: "system",
         content: (includeTools
-          ? `You are an agentic coding assistant inside Electron AI Harness. You HAVE real tools (list_dir, read_file, write_file, edit_file, run_command, web_search, fetch_url) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed) and the live internet. Actually use your tools to execute requests instead of only giving instructions! Keep replies concise.`
+          ? `You are an agentic coding assistant inside Electron AI Harness (OpenCode-style runtime). You HAVE real tools (list_dir, glob, grep, read_file, write_file, edit_file, git_status, git_diff, run_command, start_background, task_status, kill_task, browser_navigate, browser_snapshot, browser_click, browser_type, browser_screenshot, web_search, fetch_url, update_plan, spawn_subagent) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed), a built-in headless Chrome (Playwright) browser, and the live internet. When the user attaches a screenshot or asks you to fix a visual bug, inspect it carefully, use grep/glob to find the exact files, edit them, verify with build/browser_screenshot, and summarize concisely. Use update_plan for multi-step jobs.`
           : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock,
       },
       ...history
@@ -183,25 +92,51 @@ export async function sendTurn(params: {
             m.role !== "tool" &&
             !(m.role === "assistant" && m.content.trim().startsWith("Error:"))
         )
-        .map((m) => ({ role: m.role, content: m.content })),
+        .map((m) => {
+          if (m.role === "user" && m.images && m.images.length > 0) {
+            return {
+              role: "user",
+              content: [
+                ...(m.content ? [{ type: "text", text: m.content }] : []),
+                ...m.images.map((url) => ({ type: "image_url", image_url: { url } })),
+              ],
+            };
+          }
+          return { role: m.role, content: m.content };
+        }),
     ];
 
-    const toolLogs: string[] = [];
+    const compactApiMessages = () => {
+      // Keep system message (index 0) and recent 10 messages verbatim;
+      // trim older tool outputs so long 30-step sessions stay fast and under context limits.
+      const cutoff = Math.max(1, apiMessages.length - 10);
+      for (let i = 1; i < cutoff; i++) {
+        const msg = apiMessages[i];
+        if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > 800) {
+          msg.content = msg.content.slice(0, 600) + "\n... [compacted older tool output]";
+        }
+      }
+    };
 
-    for (let step = 0; step < 6; step++) {
+    const toolSteps: ToolResult[] = [];
+
+    for (let step = 0; step < 30; step++) {
+      compactApiMessages();
       const reqController = new AbortController();
       const onOuterAbort = () => reqController.abort();
       signal?.addEventListener("abort", onOuterAbort, { once: true });
-      const timeoutId = setTimeout(() => reqController.abort(), 35000);
+      const timeoutId = setTimeout(() => reqController.abort(), 120000);
 
       let res: Response;
+      const wantStream = Boolean(onToken);
       try {
         const body: Record<string, unknown> = {
           model: resolvedModelId,
           messages: apiMessages,
+          stream: wantStream,
         };
         if (includeTools) {
-          body.tools = AGENT_TOOLS;
+          body.tools = BUILTIN_TOOL_SPECS;
           body.tool_choice = "auto";
         }
         res = await fetch(endpoint, {
@@ -214,7 +149,7 @@ export async function sendTurn(params: {
         if (signal?.aborted) throw err;
         if (reqController.signal.aborted) {
           throw new Error(
-            `Request timed out after 35s waiting for ${resolvedModelId}. Try starting a new conversation or switching models.`
+            `Request timed out after 120s waiting for ${resolvedModelId}. Try starting a new conversation or switching models.`
           );
         }
         throw err;
@@ -227,32 +162,92 @@ export async function sendTurn(params: {
         throw new Error(`Provider error (${res.status}): ${await res.text()}`);
       }
 
-      const data = await res.json();
-      const message = data?.choices?.[0]?.message;
-      const toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }> =
-        Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+      const contentType = res.headers.get("content-type") || "";
+      let messageContent = "";
+      let reasoningContent: string | undefined;
+      let toolCalls: Array<{ id?: string; type?: string; function?: { name?: string; arguments?: string } }> = [];
+
+      if (wantStream && contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        const streamedCalls = new Map<number, { id: string; name: string; arguments: string }>();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const jsonStr = trimmed.slice(5).trim();
+            if (!jsonStr || jsonStr === "[DONE]") continue;
+            try {
+              const chunk = JSON.parse(jsonStr);
+              const delta = chunk?.choices?.[0]?.delta;
+              if (!delta) continue;
+              if (typeof delta.content === "string" && delta.content.length > 0) {
+                messageContent += delta.content;
+                onToken?.(messageContent);
+              }
+              if (typeof delta.reasoning_content === "string" && delta.reasoning_content.length > 0) {
+                reasoningContent = (reasoningContent ?? "") + delta.reasoning_content;
+              }
+              if (Array.isArray(delta.tool_calls)) {
+                for (const tc of delta.tool_calls) {
+                  const idx = typeof tc.index === "number" ? tc.index : 0;
+                  const entry = streamedCalls.get(idx) ?? {
+                    id: tc.id || uid(),
+                    name: "",
+                    arguments: "",
+                  };
+                  if (tc.id) entry.id = tc.id;
+                  if (tc.function?.name) entry.name += tc.function.name;
+                  if (tc.function?.arguments) entry.arguments += tc.function.arguments;
+                  streamedCalls.set(idx, entry);
+                }
+              }
+            } catch {
+              // ignore partial SSE chunk
+            }
+          }
+        }
+        toolCalls = Array.from(streamedCalls.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([, v]) => ({
+            id: v.id,
+            type: "function",
+            function: { name: v.name, arguments: v.arguments },
+          }));
+      } else {
+        const data = await res.json();
+        const message = data?.choices?.[0]?.message;
+        messageContent = String(message?.content ?? "");
+        reasoningContent = message?.reasoning_content ?? undefined;
+        toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+      }
 
       if (toolCalls.length === 0) {
-        const finalThought =
-          toolLogs.length > 0
-            ? toolLogs.join("\n")
-            : message?.reasoning_content ?? undefined;
         return {
           id: uid(),
           role: "assistant",
-          content: message?.content ?? "",
-          thought: finalThought,
+          content: messageContent,
+          thought: reasoningContent,
+          tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
           created_at: new Date().toISOString(),
         };
       }
 
       apiMessages.push({
         role: "assistant",
-        content: message?.content ?? "",
+        content: messageContent,
         tool_calls: toolCalls,
       });
 
       for (const tc of toolCalls) {
+        const callId = tc.id || uid();
         const name = tc.function?.name || "";
         let parsedArgs: Record<string, unknown> = {};
         try {
@@ -261,32 +256,113 @@ export async function sendTurn(params: {
           parsedArgs = {};
         }
 
-        onToken?.(`Running tool \`${name}\`…`);
+        const decision = evaluatePermission(name, parsedArgs, mode);
+        let result: ToolResult;
 
-        const toolRes = await fetch("/api/agent/tool", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal,
-          body: JSON.stringify({ name, args: parsedArgs, workspacePath }),
-        });
-        const toolJson = await toolRes.json();
-        const output = String(toolJson?.output ?? "");
-        const status = toolJson?.is_error ? "ERR" : "OK";
-        toolLogs.push(`[${status}] ${name}(${JSON.stringify(parsedArgs)}) -> ${output.slice(0, 220)}`);
+        if (decision.effect === "deny" || decision.effect === "ask") {
+          result = {
+            tool_call_id: callId,
+            name,
+            args: parsedArgs,
+            output: `Permission ${decision.effect}: ${decision.reason}`,
+            is_error: true,
+            duration_ms: 0,
+            summary: decision.effect,
+          };
+        } else if (name === "update_plan") {
+          const steps = Array.isArray(parsedArgs.steps) ? parsedArgs.steps : [];
+          const formatted = steps
+            .map((s: any) => {
+              const mark = s?.status === "done" ? "[x]" : s?.status === "in_progress" ? "[~]" : "[ ]";
+              return `${mark} ${String(s?.title ?? "")}`;
+            })
+            .join("\n");
+          const doneCount = steps.filter((s: any) => s?.status === "done").length;
+          result = {
+            tool_call_id: callId,
+            name,
+            args: parsedArgs,
+            output: formatted || "(empty plan)",
+            is_error: false,
+            duration_ms: 0,
+            summary: `${doneCount}/${steps.length} done`,
+          };
+        } else if (name === "spawn_subagent") {
+          const started = performance.now();
+          const task = String(parsedArgs.task ?? "").trim();
+          const role = String(parsedArgs.role ?? "Subagent").trim();
+          onToken?.(`Spawning subagent \`${role}\`…`);
+          try {
+            const subMsg = await sendTurn({
+              model,
+              workspacePath,
+              mode: "agent",
+              signal,
+              history: [
+                {
+                  id: uid(),
+                  role: "user",
+                  content: `[Subagent role: ${role}] ${task}\nUse read/search tools as needed and return a concise factual summary.`,
+                  created_at: new Date().toISOString(),
+                },
+              ],
+            });
+            result = {
+              tool_call_id: callId,
+              name,
+              args: parsedArgs,
+              output: subMsg.content || "(subagent returned empty output)",
+              is_error: false,
+              duration_ms: Math.round(performance.now() - started),
+              summary: role,
+            };
+          } catch (subErr) {
+            result = {
+              tool_call_id: callId,
+              name,
+              args: parsedArgs,
+              output: subErr instanceof Error ? subErr.message : String(subErr),
+              is_error: true,
+              duration_ms: Math.round(performance.now() - started),
+              summary: "failed",
+            };
+          }
+        } else {
+          onToken?.(`Running tool \`${name}\`…`);
+          result = await executeRemoteTool({
+            id: callId,
+            name,
+            args: parsedArgs,
+            workspacePath,
+            signal,
+          });
+        }
 
+        toolSteps.push(result);
         apiMessages.push({
           role: "tool",
-          tool_call_id: tc.id || uid(),
-          content: output,
+          tool_call_id: callId,
+          content: result.output,
         });
+        // If Playwright captured a screenshot, inject it as a multimodal image
+        // so vision-capable models (Gemini, GPT-4o, Claude) can visually inspect it.
+        if (result.screenshot) {
+          apiMessages.push({
+            role: "user",
+            content: [
+              { type: "text", text: `Live browser screenshot from ${name}:` },
+              { type: "image_url", image_url: { url: result.screenshot } },
+            ],
+          });
+        }
       }
     }
 
     return {
       id: uid(),
       role: "assistant",
-      thought: toolLogs.join("\n"),
-      content: "Reached maximum agent steps (6).",
+      tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
+      content: "Reached maximum agent steps (30).",
       created_at: new Date().toISOString(),
     };
   }
@@ -295,19 +371,32 @@ export async function sendTurn(params: {
     const endpoint = model.base_url?.trim()
       ? `${model.base_url.trim().replace(/\/+$/, "")}/completion`
       : "/api/llama/completion";
-    const prompt =
-      history
-        .filter((m) => m.role !== "tool")
-        .slice(-8)
-        .map((m) =>
-          m.role === "assistant"
-            ? `<|assistant|>${m.content.trim()}<|end|>`
-            : `<|user|>${m.content.trim()}<|end|>`
-        )
-        .join("") + "<|assistant|>";
+    const includeTools = mode !== "chat";
 
-    try {
-      const useStream = Boolean(onToken);
+    const parseToolCalls = (text: string): Array<{ name: string; args: Record<string, unknown> }> => {
+      const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      const re = /<tool>\s*(\{[\s\S]*?\})\s*<\/tool>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = re.exec(text)) !== null) {
+        try {
+          const parsed = JSON.parse(match[1]);
+          if (parsed && typeof parsed.name === "string" && parsed.name.trim()) {
+            calls.push({
+              name: parsed.name.trim(),
+              args: parsed.args && typeof parsed.args === "object" ? parsed.args : {},
+            });
+          }
+        } catch {
+          // Ignore malformed tool JSON
+        }
+      }
+      return calls;
+    };
+
+    const callLocalLlama = async (
+      prompt: string,
+      streamToUi: boolean
+    ): Promise<{ content: string; tps: string | null }> => {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -321,7 +410,7 @@ export async function sendTurn(params: {
           repeat_penalty: 1.15,
           repeat_last_n: 64,
           cache_prompt: true,
-          stream: useStream,
+          stream: streamToUi,
           stop: ["<|end|>", "<|user|>"],
         }),
       });
@@ -329,7 +418,7 @@ export async function sendTurn(params: {
         throw new Error(`llama-server HTTP ${res.status}`);
       }
 
-      if (useStream && res.body) {
+      if (streamToUi && res.body) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -351,7 +440,10 @@ export async function sendTurn(params: {
               const chunk = JSON.parse(jsonStr);
               if (typeof chunk?.content === "string") {
                 fullText += chunk.content;
-                onToken?.(fullText.replace(/<\|end\|>/g, ""));
+                const visible = fullText.replace(/<\|end\|>/g, "");
+                if (!includeTools || !visible.trimStart().startsWith("<tool>")) {
+                  onToken?.(visible);
+                }
               }
               if (chunk?.timings?.predicted_per_second != null) {
                 tps = `${Number(chunk.timings.predicted_per_second).toFixed(1)} tok/s`;
@@ -361,14 +453,7 @@ export async function sendTurn(params: {
             }
           }
         }
-        const rawContent = fullText.replace(/<\|end\|>/g, "").trim();
-        return {
-          id: uid(),
-          role: "assistant",
-          thought: tps ? `Electron AI 300M (Q8_0 GGUF) · ${tps}` : "Electron AI 300M (Q8_0 GGUF)",
-          content: rawContent || "(empty response)",
-          created_at: new Date().toISOString(),
-        };
+        return { content: fullText.replace(/<\|end\|>/g, "").trim(), tps };
       }
 
       const data = await res.json();
@@ -377,11 +462,115 @@ export async function sendTurn(params: {
         data?.timings?.predicted_per_second != null
           ? `${Number(data.timings.predicted_per_second).toFixed(1)} tok/s`
           : null;
+      return { content: rawContent, tps };
+    };
+
+    const convoTurns: Array<{ role: "user" | "assistant"; content: string }> = history
+      .filter((m) => m.role !== "tool")
+      .slice(-8)
+      .map((m) => ({
+        role: m.role === "assistant" ? "assistant" : "user",
+        content: m.content.trim(),
+      }));
+
+    const buildPrompt = () =>
+      convoTurns
+        .map((m) =>
+          m.role === "assistant"
+            ? `<|assistant|>${m.content}<|end|>`
+            : `<|user|>${m.content}<|end|>`
+        )
+        .join("") + "<|assistant|>";
+
+    const toolSteps: ToolResult[] = [];
+    const executedKeys = new Set<string>();
+    let lastTps: string | null = null;
+    let lastToolOutput = "";
+
+    try {
+      const maxSteps = includeTools ? 6 : 1;
+      for (let step = 0; step < maxSteps; step++) {
+        const useStream = Boolean(onToken);
+        const { content: rawContent, tps } = await callLocalLlama(buildPrompt(), useStream);
+        if (tps) lastTps = tps;
+
+        const toolCalls = includeTools ? parseToolCalls(rawContent) : [];
+        if (toolCalls.length === 0) {
+          return {
+            id: uid(),
+            role: "assistant",
+            thought: lastTps ? `Electron AI 300M (Q8_0 GGUF) · ${lastTps}` : "Electron AI 300M (Q8_0 GGUF)",
+            tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
+            content: rawContent || lastToolOutput || "(empty response)",
+            created_at: new Date().toISOString(),
+          };
+        }
+
+        let ranAnyNew = false;
+        const resultBlocks: string[] = [];
+        for (const tc of toolCalls) {
+          const key = `${tc.name}:${JSON.stringify(tc.args)}`;
+          if (executedKeys.has(key)) continue;
+          executedKeys.add(key);
+          ranAnyNew = true;
+
+          const callId = uid();
+          const decision = evaluatePermission(tc.name, tc.args, mode);
+          let result: ToolResult;
+
+          if (decision.effect === "deny" || decision.effect === "ask") {
+            result = {
+              tool_call_id: callId,
+              name: tc.name,
+              args: tc.args,
+              output: `Permission ${decision.effect}: ${decision.reason}`,
+              is_error: true,
+              duration_ms: 0,
+              summary: decision.effect,
+            };
+          } else {
+            onToken?.(`Running tool \`${tc.name}\`…`);
+            result = await executeRemoteTool({
+              id: callId,
+              name: tc.name,
+              args: tc.args,
+              workspacePath,
+              signal,
+            });
+          }
+
+          toolSteps.push(result);
+          lastToolOutput = result.output;
+          const status = result.is_error ? "ERR" : "OK";
+          resultBlocks.push(`Tool \`${tc.name}\` (${status}):\n\`\`\`\n${result.output.slice(0, 4000)}\n\`\`\``);
+        }
+
+        if (!ranAnyNew) {
+          return {
+            id: uid(),
+            role: "assistant",
+            thought: lastTps ? `Electron AI 300M (Q8_0 GGUF) · ${lastTps}` : "Electron AI 300M (Q8_0 GGUF)",
+            tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
+            content: lastToolOutput || "(tool already executed)",
+            created_at: new Date().toISOString(),
+          };
+        }
+
+        convoTurns.push({ role: "assistant", content: rawContent });
+        convoTurns.push({
+          role: "user",
+          content:
+            `${resultBlocks.join("\n\n")}\n` +
+            `Now answer the user directly using this tool output. Do not repeat the same tool call.`,
+        });
+      }
+
       return {
         id: uid(),
         role: "assistant",
-        thought: tps ? `Electron AI 300M (Q8_0 GGUF) · ${tps}` : "Electron AI 300M (Q8_0 GGUF)",
-        content: rawContent || "(empty response)",
+        thought: lastTps ? `Electron AI 300M (Q8_0 GGUF) · ${lastTps}` : "Electron AI 300M (Q8_0 GGUF)",
+        tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
+        content: lastToolOutput || "Reached maximum agent steps (6).",
         created_at: new Date().toISOString(),
       };
     } catch (err) {

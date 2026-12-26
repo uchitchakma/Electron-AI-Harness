@@ -24,17 +24,32 @@ export interface ToolCall {
 export interface ToolResult {
   tool_call_id: string;
   name: string;
+  args?: Record<string, unknown>;
   output: string;
   is_error: boolean;
+  duration_ms?: number;
+  summary?: string;
+  diff?: string;
+  screenshot?: string;
+}
+
+export type PermissionEffect = "allow" | "ask" | "deny";
+
+export interface PermissionRule {
+  action: string; // e.g. "run_command", "edit_file", "web_*", "*"
+  resource: string; // e.g. "*", "src/*", "rm -rf*"
+  effect: PermissionEffect;
 }
 
 export interface Message {
   id: string;
   role: Role;
   content: string;
+  images?: string[]; // data URLs (screenshots pasted/attached by user)
   thought?: string;
   tool_calls?: ToolCall[];
   tool_result?: ToolResult;
+  tool_steps?: ToolResult[];
   created_at: string;
 }
 
