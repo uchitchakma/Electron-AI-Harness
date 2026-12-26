@@ -961,8 +961,8 @@ export default function App() {
               <div className="mx-auto max-w-3xl space-y-6">
                 {!activeConv || activeConv.messages.length === 0 ? (
                   <div className="flex flex-col items-center justify-center pt-20 text-center">
-                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-card shadow-sm">
-                      <ElectronLogo className="h-7 w-7" />
+                    <div className="mb-4 flex items-center justify-center">
+                      <ElectronLogo className="h-12 w-12 shadow-sm" />
                     </div>
                     <h1 className="text-xl font-semibold tracking-tight text-ink-strong">
                       Electron AI Harness
