@@ -314,7 +314,7 @@ export async function sendTurn(params: {
         signal,
         body: JSON.stringify({
           prompt,
-          n_predict: 512,
+          n_predict: 1024,
           temperature: 0.65,
           top_k: 40,
           top_p: 0.92,
