@@ -32,6 +32,7 @@ import {
   type ThemeMode,
 } from "../types";
 import { resolveApiBaseUrl, uid } from "../bridge";
+import { ElectronLogo } from "./ElectronLogo";
 
 export type SettingsTab =
   | "general"
@@ -646,8 +647,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="mt-2 flex items-center gap-2.5 border-t border-line px-1 pt-3">
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-fg">
-              E
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#C5453E]">
+              <ElectronLogo className="h-3.5 w-4" color="#FFFFFF" />
             </div>
             <div className="min-w-0">
               <div className="truncate text-xs font-medium text-ink-strong">Electron AI</div>

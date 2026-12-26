@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="public/electron-logo.svg" alt="Electron AI" width="56" />
+</p>
+
 # Electron AI Harness
 
 An open-source, cross-platform AI agent harness built from scratch around **[Electron AI](https://github.com/uchitchakma/electron)** (304M local model) — while letting you swap in any local GGUF or OpenAI-compatible model anytime.

@@ -51,6 +51,7 @@ import { PluginsView } from "./components/PluginsView";
 import { AutomationsView } from "./components/AutomationsView";
 import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
+import { ElectronLogo } from "./components/ElectronLogo";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
@@ -960,8 +961,8 @@ export default function App() {
               <div className="mx-auto max-w-3xl space-y-6">
                 {!activeConv || activeConv.messages.length === 0 ? (
                   <div className="flex flex-col items-center justify-center pt-20 text-center">
-                    <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
-                      <Sparkles className="h-5 w-5" />
+                    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-card shadow-sm">
+                      <ElectronLogo className="h-7 w-7" />
                     </div>
                     <h1 className="text-xl font-semibold tracking-tight text-ink-strong">
                       Electron AI Harness
