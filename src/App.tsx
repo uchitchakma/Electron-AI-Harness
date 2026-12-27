@@ -149,13 +149,49 @@ export default function App() {
   );
   const [projects, setProjects] = useState<ProjectItem[]>(() => {
     const saved = loadJson<ProjectItem[]>(STORAGE_PROJECTS, []);
-    if (saved.length > 0) return saved;
-    const initialPath = loadJson<string>(STORAGE_WORKSPACE, ".");
-    return [{ id: "default", name: projectNameFromPath(initialPath), path: initialPath }];
+    const publicProj: ProjectItem = { id: "public", name: "Public", path: "public" };
+    const hasPublic = saved.some(
+      (p) => p.id === "public" || p.name.toLowerCase() === "public"
+    );
+    if (saved.length === 0) return [publicProj];
+    return hasPublic ? saved : [publicProj, ...saved];
+  });
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({
+    public: true,
   });
   const [addingProject, setAddingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectPath, setNewProjectPath] = useState("");
+  const handlePickProjectFolder = async () => {
+    const w = window as unknown as {
+      showDirectoryPicker?: () => Promise<{ name: string }>;
+    };
+    if (typeof w.showDirectoryPicker === "function") {
+      try {
+        const dir = await w.showDirectoryPicker();
+        if (dir?.name) {
+          setNewProjectPath(dir.name);
+          if (!newProjectName.trim()) setNewProjectName(dir.name);
+        }
+      } catch {
+        // user cancelled
+      }
+      return;
+    }
+    const inp = document.createElement("input");
+    inp.type = "file";
+    (inp as unknown as { webkitdirectory: boolean }).webkitdirectory = true;
+    inp.onchange = () => {
+      const f = inp.files?.[0];
+      const rel = (f as unknown as { webkitRelativePath?: string })?.webkitRelativePath ?? "";
+      const folder = rel.split("/")[0] || f?.name || "";
+      if (folder) {
+        setNewProjectPath(folder);
+        if (!newProjectName.trim()) setNewProjectName(folder);
+      }
+    };
+    inp.click();
+  };
   const [installedPlugins, setInstalledPlugins] = useState<string[]>(() =>
     loadJson<string[]>(STORAGE_PLUGINS, ["llama-cpp-runtime", "workspace-fs", "shell-runner"])
   );
@@ -461,7 +497,14 @@ export default function App() {
     setSettingsOpen(true);
   };
 
-  const handleNewChat = () => {
+  const handleNewChat = (targetPath?: string) => {
+    const nextPath =
+      typeof targetPath === "string" && targetPath.trim() ? targetPath : "public";
+    setWorkspacePath(nextPath);
+    const matchProj = projects.find((p) => p.path === nextPath);
+    if (matchProj) {
+      setExpandedProjects((prev) => ({ ...prev, [matchProj.id]: true }));
+    }
     setView("chat");
     setActiveConvId(null);
     setInput("");
@@ -624,7 +667,7 @@ export default function App() {
           {/* Primary Action */}
           <button
             type="button"
-            onClick={handleNewChat}
+            onClick={() => handleNewChat()}
             className="flex w-full items-center gap-2 rounded-xl border border-line/80 bg-card/85 px-3 py-2 text-[13px] font-medium text-ink-strong shadow-sm transition hover:bg-card"
           >
             <Plus className="h-4 w-4 text-ink-muted" />
@@ -803,82 +846,97 @@ export default function App() {
               </div>
               {openSections.projects && (
               <div className="space-y-0.5">
-                {projects.map((proj) => (
-                  <button
-                    key={proj.id}
-                    type="button"
-                    onClick={() => {
-                      setWorkspacePath(proj.path);
-                      const firstInProj = conversations.find(
-                        (c) => (c.projectPath ?? defaultProjectPath) === proj.path
-                      );
-                      setActiveConvId(firstInProj?.id ?? null);
-                      setView("chat");
-                    }}
-                    title={proj.path}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
-                      proj.path === workspacePath
-                        ? "bg-hover font-medium text-ink-strong"
-                        : "text-ink hover:bg-hover/70 hover:text-ink-strong"
-                    }`}
-                  >
-                    <Folder className="h-4 w-4 shrink-0 text-ink-muted" />
-                    <span className="truncate">{proj.name}</span>
-                  </button>
-                ))}
+                {projects.map((proj) => {
+                  const isPublic =
+                    proj.id === "public" || proj.name.toLowerCase() === "public";
+                  const knownPaths = new Set(projects.map((p) => p.path));
+                  const projConvs = recentConvs.filter((c) => {
+                    const cPath = c.projectPath ?? "public";
+                    if (cPath === proj.path) return true;
+                    if (isPublic && !knownPaths.has(cPath)) return true;
+                    return false;
+                  });
+                  const expanded = expandedProjects[proj.id] ?? isPublic;
+                  return (
+                    <div key={proj.id} className="space-y-0.5">
+                      <div
+                        className={`group flex w-full items-center gap-1 rounded-lg px-1.5 py-1.5 text-[13px] transition ${
+                          proj.path === workspacePath
+                            ? "bg-hover font-medium text-ink-strong"
+                            : "text-ink hover:bg-hover/70 hover:text-ink-strong"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWorkspacePath(proj.path);
+                            setExpandedProjects((prev) => ({
+                              ...prev,
+                              [proj.id]: !expanded,
+                            }));
+                          }}
+                          title={`${proj.name} (${proj.path})`}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          {expanded ? (
+                            <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
+                          )}
+                          <Folder className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          <span className="truncate">{proj.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNewChat(proj.path);
+                          }}
+                          title={`New conversation in ${proj.name}`}
+                          aria-label={`New conversation in ${proj.name}`}
+                          className="shrink-0 rounded p-0.5 text-ink-subtle opacity-70 transition hover:bg-card hover:text-ink-strong group-hover:opacity-100"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {expanded && (
+                        <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
+                          {projConvs.length === 0 ? (
+                            <p className="px-2 py-1 text-[11px] text-ink-subtle">
+                              No chats yet
+                            </p>
+                          ) : (
+                            projConvs.map((conv) => (
+                              <button
+                                key={conv.id}
+                                type="button"
+                                onClick={() => {
+                                  setWorkspacePath(proj.path);
+                                  setView("chat");
+                                  setActiveConvId(conv.id);
+                                  if (window.innerWidth < 1024) setSidebarOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
+                                  view === "chat" && conv.id === activeConvId
+                                    ? "bg-hover font-medium text-ink-strong"
+                                    : "text-ink hover:bg-hover/70"
+                                }`}
+                              >
+                                <span className="truncate">{conv.title}</span>
+                                <span className="shrink-0 text-[10px] text-ink-subtle">
+                                  {relativeTime(conv.updated_at)}
+                                </span>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               )}
-            </section>
-
-            <section>
-              <div className="mb-1 flex items-center justify-between px-2">
-                <button
-                  type="button"
-                  onClick={() => toggleSection("convs")}
-                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
-                >
-                  {openSections.convs ? (
-                    <ChevronDown className="h-3 w-3" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3" />
-                  )}
-                  <span>Conversations</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNewChat}
-                  className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
-                  aria-label="New conversation"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              {openSections.convs && (recentConvs.length === 0 ? (
-                <p className="px-2 py-1 text-xs text-ink-subtle">No conversations yet</p>
-              ) : (
-                <div className="space-y-0.5">
-                  {recentConvs.map((conv) => (
-                    <button
-                      key={conv.id}
-                      type="button"
-                      onClick={() => {
-                        setView("chat");
-                        setActiveConvId(conv.id);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
-                        view === "chat" && conv.id === activeConvId
-                          ? "bg-hover font-medium text-ink-strong"
-                          : "text-ink hover:bg-hover/70"
-                      }`}
-                    >
-                      <span className="truncate">{conv.title}</span>
-                      <span className="shrink-0 text-[11px] text-ink-subtle">
-                        {relativeTime(conv.updated_at)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
             </section>
           </div>
 
@@ -1562,14 +1620,25 @@ export default function App() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-ink-strong">
-                  Folder Path
+                  Project Folder
                 </label>
-                <input
-                  value={newProjectPath}
-                  onChange={(e) => setNewProjectPath(e.target.value)}
-                  placeholder="/path/to/project"
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePickProjectFolder()}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
+                  >
+                    <Folder className="h-3.5 w-3.5" />
+                    <span>Browse Folder…</span>
+                  </button>
+                  <input
+                    readOnly
+                    value={newProjectPath}
+                    placeholder="No folder selected"
+                    onClick={() => void handlePickProjectFolder()}
+                    className="min-w-0 flex-1 cursor-pointer rounded-lg border border-line bg-canvas/60 px-3 py-2 font-mono text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
             <div className="flex items-center justify-end gap-2 pt-1">
