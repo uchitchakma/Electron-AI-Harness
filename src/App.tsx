@@ -877,14 +877,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => toggleSection("orgs")}
-                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                  className="group/sec flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
                 >
-                  {openSections.orgs ? (
-                    <ChevronDown className="h-3 w-3" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3" />
-                  )}
                   <span>Organizations</span>
+                  <span className="opacity-0 transition-opacity group-hover/sec:opacity-100">
+                    {openSections.orgs ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -952,15 +954,17 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => toggleSection("pinned")}
-                  className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                  className="group/sec mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
                 >
-                  {openSections.pinned ? (
-                    <ChevronDown className="h-3 w-3" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3" />
-                  )}
                   <Pin className="h-3 w-3 text-ink-subtle" />
                   <span>Pinned</span>
+                  <span className="opacity-0 transition-opacity group-hover/sec:opacity-100">
+                    {openSections.pinned ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </span>
                 </button>
                 {openSections.pinned && (
                   <div className="space-y-0.5">
@@ -1067,14 +1071,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => toggleSection("projects")}
-                  className="flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                  className="group/sec flex items-center gap-1 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
                 >
-                  {openSections.projects ? (
-                    <ChevronDown className="h-3 w-3" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3" />
-                  )}
                   <span>Projects</span>
+                  <span className="opacity-0 transition-opacity group-hover/sec:opacity-100">
+                    {openSections.projects ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1119,13 +1125,8 @@ export default function App() {
                             }));
                           }}
                           title={`${proj.name} (${proj.path})`}
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
                         >
-                          {expanded ? (
-                            <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
-                          ) : (
-                            <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
-                          )}
                           <Folder className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                           <span className="truncate">{proj.name}</span>
                           {proj.pinned && (
@@ -1410,15 +1411,18 @@ export default function App() {
                         __archived__: !expanded,
                       }))
                     }
-                    className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                    className="group/sec mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
                   >
-                    {expanded ? (
-                      <ChevronDown className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3 shrink-0" />
-                    )}
                     <Archive className="h-3 w-3 shrink-0" />
-                    <span className="flex-1 text-left">Archived</span>
+                    <span className="text-left">Archived</span>
+                    <span className="opacity-0 transition-opacity group-hover/sec:opacity-100">
+                      {expanded ? (
+                        <ChevronDown className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3 shrink-0" />
+                      )}
+                    </span>
+                    <span className="flex-1" />
                     {archivedConvs.length > 0 && (
                       <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-subtle">
                         {archivedConvs.length}
@@ -1487,15 +1491,18 @@ export default function App() {
                         __deleted__: !expanded,
                       }))
                     }
-                    className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                    className="group/sec mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
                   >
-                    {expanded ? (
-                      <ChevronDown className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3 shrink-0" />
-                    )}
                     <Trash2 className="h-3 w-3 shrink-0" />
-                    <span className="flex-1 text-left">Bin</span>
+                    <span className="text-left">Bin</span>
+                    <span className="opacity-0 transition-opacity group-hover/sec:opacity-100">
+                      {expanded ? (
+                        <ChevronDown className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3 shrink-0" />
+                      )}
+                    </span>
+                    <span className="flex-1" />
                     {totalDeleted > 0 && (
                       <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-subtle">
                         {totalDeleted}
