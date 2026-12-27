@@ -486,26 +486,40 @@ export const RightPanel: React.FC<{
     const syncNative = () => {
       const r = el.getBoundingClientRect();
       if (r.width < 50 || r.height < 50) return;
+      // Ensure we never overlap the URL bar above the slot
+      const top = Math.max(0, Math.round(r.top));
+      const left = Math.max(0, Math.round(r.left));
+      const w = Math.max(100, Math.round(Math.min(r.width, window.innerWidth - left)));
+      const h = Math.max(100, Math.round(Math.min(r.height, window.innerHeight - top)));
       void tauriInvoke("browser_set_bounds", {
-        x: Math.round(r.left),
-        y: Math.round(r.top),
-        width: Math.round(r.width),
-        height: Math.round(r.height),
+        x: left,
+        y: top,
+        width: w,
+        height: h,
       });
+      // Gently scale down narrow panes so desktop-width sites like Google fit cleanly
+      const autoZoom = w < 520 ? 0.78 : w < 680 ? 0.88 : 1.0;
+      void tauriInvoke("browser_set_zoom", { factor: autoZoom });
     };
     const r = el.getBoundingClientRect();
     setNativeError("");
     void tauriInvoke("browser_open", {
       url: /^https?:\/\//i.test(nativeUrl) ? nativeUrl : `https://${nativeUrl}`,
-      x: Math.round(r.left),
-      y: Math.round(r.top),
-      width: Math.max(100, Math.round(r.width)),
-      height: Math.max(100, Math.round(r.height)),
+      x: Math.max(0, Math.round(r.left)),
+      y: Math.max(0, Math.round(r.top)),
+      width: Math.max(100, Math.round(Math.min(r.width, window.innerWidth - Math.max(0, r.left)))),
+      height: Math.max(100, Math.round(Math.min(r.height, window.innerHeight - Math.max(0, r.top)))),
+    }).then(() => {
+      syncNative();
     });
+    const t1 = window.setTimeout(syncNative, 120);
+    const t2 = window.setTimeout(syncNative, 350);
     const ro = new ResizeObserver(syncNative);
     ro.observe(el);
     window.addEventListener("resize", syncNative);
     return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       ro.disconnect();
       window.removeEventListener("resize", syncNative);
     };

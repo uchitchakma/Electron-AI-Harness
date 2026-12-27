@@ -87,15 +87,25 @@ fn browser_open(
         .ok_or_else(|| "Main window not found".to_string())?;
 
     let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()));
-    window
+    let wv = window
         .add_child(
             wv_builder,
             LogicalPosition::new(x, y),
             LogicalSize::new(width.max(100.0), height.max(100.0)),
         )
         .map_err(|e| format!("Failed to create native browser webview: {e}"))?;
+    let _ = wv.set_auto_resize(false);
 
     Ok(parsed.to_string())
+}
+
+#[tauri::command]
+fn browser_set_zoom(app: AppHandle, factor: f64) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
+        let clamped = factor.clamp(0.5, 2.0);
+        wv.set_zoom(clamped).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -151,6 +161,7 @@ fn main() {
             browser_open,
             browser_set_bounds,
             browser_set_visible,
+            browser_set_zoom,
             browser_eval,
             browser_get_url
         ])
