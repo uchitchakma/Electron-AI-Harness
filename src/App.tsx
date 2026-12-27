@@ -698,11 +698,33 @@ export default function App() {
   }, [busy]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_CONVS, JSON.stringify(conversations));
+    try {
+      localStorage.setItem(STORAGE_CONVS, JSON.stringify(conversations));
+    } catch {
+      // QuotaExceededError (e.g. large PDF/video/image dataUrls): keep full media live in memory
+      // and persist a lightweight copy without heavy base64 blobs so the app NEVER crashes.
+      try {
+        const light = conversations.map((c) => ({
+          ...c,
+          messages: c.messages.map((m) => ({
+            ...m,
+            images: m.images && m.images.length > 0 ? undefined : m.images,
+            files: m.files?.map(({ dataUrl: _omit, ...rest }) => rest),
+          })),
+        }));
+        localStorage.setItem(STORAGE_CONVS, JSON.stringify(light));
+      } catch {
+        // ignore storage quota errors completely
+      }
+    }
   }, [conversations]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_PROJECTS, JSON.stringify(projects));
+    try {
+      localStorage.setItem(STORAGE_PROJECTS, JSON.stringify(projects));
+    } catch {
+      // ignore storage quota errors
+    }
   }, [projects]);
 
   useEffect(() => {
