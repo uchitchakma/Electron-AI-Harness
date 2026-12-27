@@ -475,7 +475,7 @@ export const MessageRow: React.FC<{
     return (
       <div className="flex flex-col items-end gap-1.5">
         {message.files && message.files.length > 0 && (
-          <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
+          <div className="flex max-w-[92%] flex-wrap justify-end gap-2">
             {message.files.map((f) => {
               const iconEl =
                 f.kind === "sheet" ? <FileSpreadsheet className="h-4 w-4 text-emerald-500" /> :
@@ -506,12 +506,12 @@ export const MessageRow: React.FC<{
                       setPreviewItem({ kind: "text", url: f.dataUrl || "", label: f.name, filename: f.name, textContent: f.textContent });
                     }
                   }}
-                  className={`flex max-w-[240px] items-center gap-2 rounded-xl border border-line bg-card/95 px-3 py-2 text-left text-xs shadow-sm transition ${
+                  className={`flex h-[50px] w-[200px] items-center gap-2.5 rounded-xl border border-line bg-card/95 px-3 text-left text-xs shadow-sm transition ${
                     canPreview ? "cursor-pointer hover:border-accent" : "cursor-default"
                   }`}
                   title={canPreview ? `Click to preview ${f.name}` : f.path || f.name}
                 >
-                  <span className="shrink-0">{iconEl}</span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-canvas">{iconEl}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium text-ink-strong">{f.name}</span>
                     <span className="block truncate text-[10px] text-ink-subtle">
@@ -524,7 +524,7 @@ export const MessageRow: React.FC<{
           </div>
         )}
         {message.images && message.images.length > 0 && (
-          <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
+          <div className="flex max-w-[92%] flex-wrap justify-end gap-2">
             {message.images.map((src, i) => (
               <button
                 key={i}
@@ -543,7 +543,7 @@ export const MessageRow: React.FC<{
                 <img
                   src={src}
                   alt={`Attached screenshot ${i + 1}`}
-                  className="max-h-56 object-contain"
+                  className="h-32 w-auto max-w-[260px] object-cover"
                 />
               </button>
             ))}
@@ -630,7 +630,11 @@ export const MessageRow: React.FC<{
           : message.content;
         return (
           <>
-            {cleanContent && <SimpleMarkdown content={cleanContent} />}
+            {cleanContent && (
+              <div className="min-w-0 overflow-hidden break-words [overflow-wrap:anywhere]">
+                <SimpleMarkdown content={cleanContent} />
+              </div>
+            )}
             {hasVaultAction && onOpenVault && (
               <div className="pt-1">
                 <button
