@@ -17,6 +17,7 @@ import {
 import type { AutomationItem, ModelProfile } from "../types";
 
 const DAY_NAMES = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const DAILY_PRESETS: Record<number, string[]> = {
   1: ["09:00"],
@@ -47,8 +48,18 @@ export function formatScheduleSummary(item: Partial<AutomationItem>): string {
     return `Daily at ${times.slice(0, -1).join(", ")} and ${times[times.length - 1]}`;
   }
   if (freq === "weekly") {
-    const day = DAY_NAMES[item.weeklyDay ?? 5] ?? "Fridays";
-    return `${day} at ${fmtTime12(item.weeklyTime || "17:00")}`;
+    const days = (
+      item.weeklyDays && item.weeklyDays.length > 0
+        ? item.weeklyDays
+        : [item.weeklyDay ?? 5]
+    )
+      .slice()
+      .sort((a, b) => a - b);
+    const timeStr = fmtTime12(item.weeklyTime || "17:00");
+    if (days.length === 7) return `Daily at ${timeStr}`;
+    if (days.length === 1) return `${DAY_NAMES[days[0]] ?? "Fridays"} at ${timeStr}`;
+    const labels = days.map((d) => DAY_SHORT[d] ?? "?");
+    return `${labels.slice(0, -1).join(", ")} & ${labels[labels.length - 1]} at ${timeStr}`;
   }
   const mins = Math.max(1, item.intervalMinutes ?? 60);
   if (mins % 60 === 0) {
@@ -74,17 +85,31 @@ export function computeNextRunLabel(item: AutomationItem, now = new Date()): str
     return `Tomorrow ${fmtTime12(sorted[0])}`;
   }
   if (freq === "weekly") {
-    const targetDay = item.weeklyDay ?? 5;
+    const days = (
+      item.weeklyDays && item.weeklyDays.length > 0
+        ? item.weeklyDays
+        : [item.weeklyDay ?? 5]
+    )
+      .slice()
+      .sort((a, b) => a - b);
     const t = item.weeklyTime || "17:00";
     const [h, m] = t.split(":").map(Number);
-    let delta = (targetDay - now.getDay() + 7) % 7;
-    const cand = new Date(now);
-    cand.setDate(now.getDate() + delta);
-    cand.setHours(h, m, 0, 0);
-    if (cand.getTime() <= now.getTime()) delta = 7;
-    if (delta === 0) return `Today ${fmtTime12(t)}`;
-    if (delta === 1) return `Tomorrow ${fmtTime12(t)}`;
-    return `${DAY_NAMES[targetDay].replace(/s$/, "")} ${fmtTime12(t)}`;
+    let bestDelta = 999;
+    let bestDay = days[0];
+    for (const targetDay of days) {
+      let delta = (targetDay - now.getDay() + 7) % 7;
+      const cand = new Date(now);
+      cand.setDate(now.getDate() + delta);
+      cand.setHours(h, m, 0, 0);
+      if (cand.getTime() <= now.getTime()) delta += 7;
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestDay = targetDay;
+      }
+    }
+    if (bestDelta === 0) return `Today ${fmtTime12(t)}`;
+    if (bestDelta === 1) return `Tomorrow ${fmtTime12(t)}`;
+    return `${DAY_NAMES[bestDay].replace(/s$/, "")} ${fmtTime12(t)}`;
   }
   const mins = Math.max(1, item.intervalMinutes ?? 60);
   const base = item.lastRunAt ?? now.getTime();
@@ -110,9 +135,12 @@ export function getDueSlotKey(item: AutomationItem, now = new Date()): string | 
     return item.lastTriggeredSlot === slot ? null : slot;
   }
   if (freq === "weekly") {
-    const targetDay = item.weeklyDay ?? 5;
+    const days =
+      item.weeklyDays && item.weeklyDays.length > 0
+        ? item.weeklyDays
+        : [item.weeklyDay ?? 5];
     const targetTime = item.weeklyTime || "17:00";
-    if (now.getDay() !== targetDay || hhmm !== targetTime) return null;
+    if (!days.includes(now.getDay()) || hhmm !== targetTime) return null;
     const slot = `${dateKey}T${hhmm}`;
     return item.lastTriggeredSlot === slot ? null : slot;
   }
@@ -171,7 +199,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
   const [cName, setCName] = useState("");
   const [cFreq, setCFreq] = useState<"daily" | "weekly" | "interval">("daily");
   const [cDailyTimes, setCDailyTimes] = useState<string[]>(["09:00"]);
-  const [cWeeklyDay, setCWeeklyDay] = useState<number>(5);
+  const [cWeeklyDays, setCWeeklyDays] = useState<number[]>([1, 3, 5]);
   const [cWeeklyTime, setCWeeklyTime] = useState("17:00");
   const [cIntervalMins, setCIntervalMins] = useState(60);
   const [cModelId, setCModelId] = useState(activeModelId);
@@ -186,7 +214,7 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
   const [dTitle, setDTitle] = useState("");
   const [dFreq, setDFreq] = useState<"daily" | "weekly" | "interval">("daily");
   const [dDailyTimes, setDDailyTimes] = useState<string[]>(["09:00"]);
-  const [dWeeklyDay, setDWeeklyDay] = useState<number>(5);
+  const [dWeeklyDays, setDWeeklyDays] = useState<number[]>([1, 3, 5]);
   const [dWeeklyTime, setDWeeklyTime] = useState("17:00");
   const [dIntervalMins, setDIntervalMins] = useState(60);
   const [dModelId, setDModelId] = useState(activeModelId);
@@ -223,7 +251,9 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
     setDTitle(item.name);
     setDFreq(item.frequency ?? "daily");
     setDDailyTimes(item.dailyTimes && item.dailyTimes.length > 0 ? item.dailyTimes : ["09:00"]);
-    setDWeeklyDay(item.weeklyDay ?? 5);
+    setDWeeklyDays(
+      item.weeklyDays && item.weeklyDays.length > 0 ? item.weeklyDays : [item.weeklyDay ?? 5]
+    );
     setDWeeklyTime(item.weeklyTime || "17:00");
     setDIntervalMins(item.intervalMinutes ?? 60);
     setDModelId(item.modelId || activeModelId);
@@ -238,7 +268,8 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
     const draft = {
       frequency: cFreq,
       dailyTimes: cFreq === "daily" ? (cleanTimes.length > 0 ? cleanTimes : ["09:00"]) : undefined,
-      weeklyDay: cFreq === "weekly" ? cWeeklyDay : undefined,
+      weeklyDay: cFreq === "weekly" ? cWeeklyDays[0] ?? 5 : undefined,
+      weeklyDays: cFreq === "weekly" ? (cWeeklyDays.length > 0 ? cWeeklyDays : [5]) : undefined,
       weeklyTime: cFreq === "weekly" ? cWeeklyTime : undefined,
       intervalMinutes: cFreq === "interval" ? Math.max(1, cIntervalMins) : undefined,
     };
@@ -262,7 +293,8 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
     const draft = {
       frequency: dFreq,
       dailyTimes: dFreq === "daily" ? (cleanTimes.length > 0 ? cleanTimes : ["09:00"]) : undefined,
-      weeklyDay: dFreq === "weekly" ? dWeeklyDay : undefined,
+      weeklyDay: dFreq === "weekly" ? dWeeklyDays[0] ?? 5 : undefined,
+      weeklyDays: dFreq === "weekly" ? (dWeeklyDays.length > 0 ? dWeeklyDays : [5]) : undefined,
       weeklyTime: dFreq === "weekly" ? dWeeklyTime : undefined,
       intervalMinutes: dFreq === "interval" ? Math.max(1, dIntervalMins) : undefined,
     };
@@ -533,25 +565,43 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
                 {dFreq === "daily" && renderDailyTimesEditor(dDailyTimes, setDDailyTimes)}
 
                 {dFreq === "weekly" && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <select
-                      value={dWeeklyDay}
-                      onChange={(e) => setDWeeklyDay(Number(e.target.value))}
-                      className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
-                    >
-                      {DAY_NAMES.map((dn, idx) => (
-                        <option key={dn} value={idx}>
-                          {dn}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-ink-muted">at</span>
-                    <input
-                      type="time"
-                      value={dWeeklyTime}
-                      onChange={(e) => setDWeeklyTime(e.target.value)}
-                      className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
-                    />
+                  <div className="space-y-2 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      {DAY_SHORT.map((lbl, idx) => {
+                        const active = dWeeklyDays.includes(idx);
+                        return (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() =>
+                              setDWeeklyDays((prev) =>
+                                prev.includes(idx)
+                                  ? prev.length > 1
+                                    ? prev.filter((d) => d !== idx)
+                                    : prev
+                                  : [...prev, idx].sort((a, b) => a - b)
+                              )
+                            }
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                              active
+                                ? "border-accent bg-accent-soft text-accent"
+                                : "border-line bg-canvas text-ink-muted hover:text-ink-strong"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-ink-muted">At</span>
+                      <input
+                        type="time"
+                        value={dWeeklyTime}
+                        onChange={(e) => setDWeeklyTime(e.target.value)}
+                        className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -886,25 +936,43 @@ export const AutomationsView: React.FC<AutomationsViewProps> = ({
                 {cFreq === "daily" && renderDailyTimesEditor(cDailyTimes, setCDailyTimes)}
 
                 {cFreq === "weekly" && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <select
-                      value={cWeeklyDay}
-                      onChange={(e) => setCWeeklyDay(Number(e.target.value))}
-                      className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
-                    >
-                      {DAY_NAMES.map((dn, idx) => (
-                        <option key={dn} value={idx}>
-                          {dn}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-ink-muted">at</span>
-                    <input
-                      type="time"
-                      value={cWeeklyTime}
-                      onChange={(e) => setCWeeklyTime(e.target.value)}
-                      className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
-                    />
+                  <div className="space-y-2 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      {DAY_SHORT.map((lbl, idx) => {
+                        const active = cWeeklyDays.includes(idx);
+                        return (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() =>
+                              setCWeeklyDays((prev) =>
+                                prev.includes(idx)
+                                  ? prev.length > 1
+                                    ? prev.filter((d) => d !== idx)
+                                    : prev
+                                  : [...prev, idx].sort((a, b) => a - b)
+                              )
+                            }
+                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                              active
+                                ? "border-accent bg-accent-soft text-accent"
+                                : "border-line bg-canvas text-ink-muted hover:text-ink-strong"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-ink-muted">At</span>
+                      <input
+                        type="time"
+                        value={cWeeklyTime}
+                        onChange={(e) => setCWeeklyTime(e.target.value)}
+                        className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong"
+                      />
+                    </div>
                   </div>
                 )}
 

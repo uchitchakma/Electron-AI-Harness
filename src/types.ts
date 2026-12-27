@@ -740,7 +740,8 @@ export interface AutomationItem {
   // Real scheduler fields
   frequency?: "daily" | "weekly" | "interval";
   dailyTimes?: string[]; // 24h "HH:MM" list, e.g. ["09:00", "13:00", "17:00", "21:00"]
-  weeklyDay?: number; // 0=Sun..6=Sat
+  weeklyDay?: number; // 0=Sun..6=Sat (legacy single day)
+  weeklyDays?: number[]; // 0=Sun..6=Sat (multi-select, e.g. [1, 3, 5] for Mon, Wed, Fri)
   weeklyTime?: string; // "HH:MM"
   intervalMinutes?: number;
   modelId?: string;

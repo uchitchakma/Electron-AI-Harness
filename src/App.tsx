@@ -1141,7 +1141,13 @@ export default function App() {
               enabled: parsed.enabled !== false,
               frequency: freq,
               dailyTimes,
-              weeklyDay: freq === "weekly" ? Number(parsed.weeklyDay ?? 5) : undefined,
+              weeklyDay: freq === "weekly" ? Number(parsed.weeklyDay ?? (Array.isArray(parsed.weeklyDays) ? parsed.weeklyDays[0] : 5)) : undefined,
+              weeklyDays:
+                freq === "weekly"
+                  ? Array.isArray(parsed.weeklyDays) && parsed.weeklyDays.length > 0
+                    ? parsed.weeklyDays.map((d) => Number(d)).filter((d) => d >= 0 && d <= 6)
+                    : [Number(parsed.weeklyDay ?? 5)]
+                  : undefined,
               weeklyTime: freq === "weekly" ? String(parsed.weeklyTime || "17:00") : undefined,
               intervalMinutes:
                 freq === "interval" ? Math.max(1, Number(parsed.intervalMinutes ?? 60)) : undefined,
