@@ -77,7 +77,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [agentGoal, setAgentGoal] = useState("");
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
-  const [selectedAgentId, setSelectedAgentId] = useState<string>("all");
+  const [selectedAgentId, setSelectedAgentId] = useState<string>(
+    () => organization.mainAgentId ?? organization.teams[0]?.members[0]?.id ?? ""
+  );
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
 
@@ -88,9 +90,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const mainEntry =
     allAgents.find((a) => a.member.id === organization.mainAgentId) ?? allAgents[0];
   const selectedEntry =
-    selectedAgentId !== "all"
-      ? allAgents.find((a) => a.member.id === selectedAgentId) ?? null
-      : null;
+    allAgents.find((a) => a.member.id === selectedAgentId) ?? mainEntry ?? null;
   const visibleMessages = selectedEntry
     ? messages.filter(
         (m) =>
@@ -491,12 +491,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 <span>
                   {selectedEntry ? (
                     <>
-                      Direct: <strong className="text-ink-strong">{selectedEntry.member.name}</strong> ({selectedEntry.member.role})
+                      <strong className="text-ink-strong">{selectedEntry.member.name}</strong> ({selectedEntry.member.role})
                     </>
                   ) : (
-                    <>
-                      Viewing: <strong className="text-ink-strong">All Agents</strong> ({allAgents.length})
-                    </>
+                    <strong className="text-ink-strong">Electron</strong>
                   )}
                 </span>
                 <ChevronDown className="h-3 w-3 text-ink-subtle" />
@@ -509,35 +507,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     onClick={() => setAgentMenuOpen(false)}
                   />
                   <div className="absolute left-0 top-12 z-30 w-64 rounded-xl border border-line bg-card p-1.5 shadow-xl">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedAgentId("all");
-                        setAgentMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                        selectedAgentId === "all"
-                          ? "bg-accent-soft font-medium text-ink-strong"
-                          : "text-ink hover:bg-hover"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <Users className="h-3.5 w-3.5 text-accent" />
-                        <span>All Agents</span>
-                      </span>
-                      <span className="text-[10px] text-ink-subtle">{messages.length} msgs</span>
-                    </button>
-
-                    <div className="my-1 border-t border-line" />
-
-                    <div className="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+                    <div className="max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
                       {teams.map((t) => (
                         <div key={t.id}>
                           <div className="px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
                             {t.name}
                           </div>
                           {t.members.map((m) => {
-                            const active = selectedAgentId === m.id;
+                            const active = selectedEntry?.member.id === m.id;
                             const count = messages.filter(
                               (msg) => msg.memberId === m.id || msg.targetMemberId === m.id
                             ).length;
