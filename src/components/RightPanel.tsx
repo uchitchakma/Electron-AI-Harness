@@ -10,7 +10,7 @@ import {
   Plus,
   Puzzle,
   Search,
-  Sparkles,
+  Wrench,
   Terminal,
   X,
 } from "lucide-react";
@@ -61,7 +61,7 @@ function tabIcon(kind: TabKind, className = "h-3.5 w-3.5") {
     case "side":
       return <MessageSquarePlus className={className} />;
     case "skills":
-      return <Sparkles className={className} />;
+      return <Wrench className={className} />;
   }
 }
 
@@ -311,7 +311,7 @@ export const RightPanel: React.FC<{
     { id: "terminal", label: "Terminal", icon: <Terminal className="h-4 w-4 text-ink-muted" /> },
     { id: "browser", label: "Browser", icon: <Globe className="h-4 w-4 text-ink-muted" /> },
     { id: "side", label: "Side Question", icon: <MessageSquarePlus className="h-4 w-4 text-ink-muted" /> },
-    { id: "skills", label: "Skills", icon: <Sparkles className="h-4 w-4 text-ink-muted" /> },
+    { id: "skills", label: "Skills", icon: <Wrench className="h-4 w-4 text-ink-muted" /> },
     { id: "plugins", label: "Plugins", icon: <Puzzle className="h-4 w-4 text-ink-muted" />, arrow: true },
   ];
 

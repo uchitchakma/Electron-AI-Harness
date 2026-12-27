@@ -16,7 +16,6 @@ import {
   Search,
   Settings,
   Shield,
-  Sparkles,
   Sun,
   Terminal,
   Trash2,
@@ -221,7 +220,7 @@ const NAV_GROUPS: Array<{
     label: "AGENT",
     items: [
       { id: "providers", label: "Providers", icon: KeyRound },
-      { id: "models", label: "Models", icon: Sparkles },
+      { id: "models", label: "Models", icon: Cpu },
       { id: "usage", label: "Usage", icon: Activity },
       { id: "permissions", label: "Permissions", icon: Shield },
       { id: "browser", label: "Browser", icon: Globe },

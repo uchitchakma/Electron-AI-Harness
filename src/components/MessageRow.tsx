@@ -11,7 +11,6 @@ import {
   GitBranch,
   Globe,
   Search,
-  Sparkles,
   Terminal,
   ThumbsDown,
   ThumbsUp,
@@ -393,7 +392,6 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
             ) : (
               <ChevronRight className="h-3.5 w-3.5" />
             )}
-            <Sparkles className="h-3 w-3" />
             <span>Thought</span>
           </button>
           {thoughtOpen && (

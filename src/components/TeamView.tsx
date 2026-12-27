@@ -10,7 +10,6 @@ import {
   Globe,
   Plus,
   Shield,
-  Sparkles,
   Square,
   Trash2,
   UserCheck,
@@ -995,8 +994,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 >
                   {composerModel.bundled ? (
                     <ElectronLogo className="h-4 w-4 shrink-0" />
+                  ) : composerModel.kind === "local_gguf" ? (
+                    <Cpu className="h-3.5 w-3.5 text-accent" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-accent" />
+                    <Globe className="h-3.5 w-3.5 text-ink-muted" />
                   )}
                   <span>{composerModel.name}</span>
                   {composerModel.bundled && (

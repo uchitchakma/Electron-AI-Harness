@@ -30,7 +30,6 @@ import {
   Search,
   Settings,
   Shield,
-  Sparkles,
   Square,
   SquarePen,
   Trash2,
@@ -2032,8 +2031,10 @@ export default function App() {
                     >
                       {activeModel.bundled ? (
                         <ElectronLogo className="h-4 w-4 shrink-0" />
+                      ) : activeModel.kind === "local_gguf" ? (
+                        <Cpu className="h-3.5 w-3.5 text-accent" />
                       ) : (
-                        <Sparkles className="h-3.5 w-3.5 text-accent" />
+                        <Globe className="h-3.5 w-3.5 text-ink-muted" />
                       )}
                       <span>{activeModel.name}</span>
                       {activeModel.bundled && (
