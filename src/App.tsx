@@ -229,9 +229,18 @@ export default function App() {
     };
     inp.click();
   };
-  const [installedPlugins, setInstalledPlugins] = useState<string[]>(() =>
-    loadJson<string[]>(STORAGE_PLUGINS, ["llama-cpp-runtime", "workspace-fs", "shell-runner"])
-  );
+  const [installedPlugins, setInstalledPlugins] = useState<string[]>(() => {
+    const legacy = new Set([
+      "llama-cpp-runtime",
+      "workspace-fs",
+      "shell-runner",
+      "mcp-bridge",
+      "github-connector",
+      "browser-preview",
+      "web-search",
+    ]);
+    return loadJson<string[]>(STORAGE_PLUGINS, []).filter((id) => !legacy.has(id));
+  });
   const [automations, setAutomations] = useState<AutomationItem[]>(() =>
     loadJson<AutomationItem[]>(STORAGE_AUTOMATIONS, DEFAULT_AUTOMATIONS)
   );
