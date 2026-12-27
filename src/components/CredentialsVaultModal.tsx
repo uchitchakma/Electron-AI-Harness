@@ -307,7 +307,7 @@ export const CredentialsVaultModal: React.FC<{
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-[11px] font-medium text-accent-fg shadow-sm hover:opacity-90"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>New Note</span>
+                <span>Credential</span>
               </button>
             </div>
           </div>
@@ -321,7 +321,7 @@ export const CredentialsVaultModal: React.FC<{
                   No notes in {tab === "shared" ? "Shared Vault" : projectLabel} yet
                 </p>
                 <p className="mt-1 max-w-xs text-[11px] text-ink-muted">
-                  Click New Note to save an SSH login, WordPress App Password, FTP info, or API key note in its own popup.
+                  Click Credential to save an SSH login, WordPress App Password, FTP info, or API key note in its own popup.
                 </p>
                 <button
                   type="button"
@@ -329,7 +329,7 @@ export const CredentialsVaultModal: React.FC<{
                   className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-medium text-accent-fg shadow-sm hover:opacity-90"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>New Note</span>
+                  <span>Credential</span>
                 </button>
               </div>
             ) : (
@@ -458,7 +458,7 @@ export const CredentialsVaultModal: React.FC<{
               <div className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-accent" />
                 <h4 className="text-sm font-semibold text-ink-strong">
-                  {editingId ? "Edit Credential Note" : "New Credential Note"}
+                  {editingId ? "Edit Credential" : "New Credential"}
                 </h4>
               </div>
               <button
@@ -577,7 +577,7 @@ export const CredentialsVaultModal: React.FC<{
                   onClick={handleSaveDraft}
                   className="rounded-lg bg-accent px-4 py-1.5 text-xs font-medium text-accent-fg shadow-sm hover:opacity-90"
                 >
-                  {editingId ? "Save Changes" : "Save Note"}
+                  {editingId ? "Save Changes" : "Save Credential"}
                 </button>
               </div>
             </div>
