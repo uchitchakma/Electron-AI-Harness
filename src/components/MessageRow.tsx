@@ -23,7 +23,9 @@ import { relativeTime } from "../bridge";
 import { formatToolTarget } from "../agent/tools";
 
 function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(
+    /(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+)\)|\*[^*\s][^*]*\*|https?:\/\/[^\s)]+)/g
+  );
   return parts.map((part, i) => {
     if (part.startsWith("**") && part.endsWith("**")) {
       return (
@@ -32,14 +34,55 @@ function renderInline(text: string): React.ReactNode[] {
         </strong>
       );
     }
+    if (part.startsWith("~~") && part.endsWith("~~")) {
+      return (
+        <del key={i} className="text-ink-muted line-through">
+          {part.slice(2, -2)}
+        </del>
+      );
+    }
     if (part.startsWith("`") && part.endsWith("`")) {
       return (
         <code
           key={i}
-          className="rounded-md bg-sidebar/80 px-1.5 py-0.5 font-mono text-[12px] text-ink-strong"
+          className="rounded-md border border-line/60 bg-sidebar/80 px-1.5 py-0.5 font-mono text-[12px] text-ink-strong"
         >
           {part.slice(1, -1)}
         </code>
+      );
+    }
+    const mdLink = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (mdLink) {
+      return (
+        <a
+          key={i}
+          href={mdLink[2]}
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-accent underline decoration-accent/40 underline-offset-2 transition hover:decoration-accent"
+        >
+          {mdLink[1]}
+        </a>
+      );
+    }
+    if (/^https?:\/\/[^\s)]+$/.test(part)) {
+      return (
+        <a
+          key={i}
+          href={part}
+          target="_blank"
+          rel="noreferrer"
+          className="break-all font-medium text-accent underline decoration-accent/40 underline-offset-2 transition hover:decoration-accent"
+        >
+          {part}
+        </a>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={i} className="italic text-ink-strong">
+          {part.slice(1, -1)}
+        </em>
       );
     }
     return <React.Fragment key={i}>{part}</React.Fragment>;
@@ -221,11 +264,49 @@ function SimpleMarkdown({ content }: { content: string }) {
             i = j - 1;
             continue;
           }
-          if (line.startsWith("- ") || line.startsWith("* ")) {
+          if (trimmed.startsWith("> ")) {
             nodes.push(
-              <div key={i} className="flex gap-2 pl-1">
-                <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle" />
-                <span>{renderInline(line.slice(2))}</span>
+              <blockquote
+                key={i}
+                className="my-1 rounded-r-lg border-l-2 border-accent/70 bg-sidebar/45 py-1.5 pl-3 pr-2.5 text-[13px] italic text-ink-muted"
+              >
+                {renderInline(trimmed.slice(2))}
+              </blockquote>
+            );
+            continue;
+          }
+          const orderedMatch = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
+          if (orderedMatch) {
+            const indent = Math.min(3, Math.floor(orderedMatch[1].length / 2));
+            nodes.push(
+              <div
+                key={i}
+                style={{ paddingLeft: `${indent * 16 + 4}px` }}
+                className="flex items-start gap-2"
+              >
+                <span className="mt-0.5 shrink-0 font-mono text-[12px] font-semibold text-accent">
+                  {orderedMatch[2]}.
+                </span>
+                <span className="min-w-0">{renderInline(orderedMatch[3])}</span>
+              </div>
+            );
+            continue;
+          }
+          const bulletMatch = line.match(/^(\s*)[-*•]\s+(.*)$/);
+          if (bulletMatch) {
+            const indent = Math.min(3, Math.floor(bulletMatch[1].length / 2));
+            nodes.push(
+              <div
+                key={i}
+                style={{ paddingLeft: `${indent * 16 + 4}px` }}
+                className="flex items-start gap-2"
+              >
+                <span
+                  className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${
+                    indent === 0 ? "bg-accent/75" : "border border-ink-subtle bg-transparent"
+                  }`}
+                />
+                <span className="min-w-0">{renderInline(bulletMatch[2])}</span>
               </div>
             );
             continue;
@@ -423,35 +504,53 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
 
   return (
     <div className="space-y-2">
-      {message.thought && (
-        <div className="inline-block max-w-full">
-          <button
-            type="button"
-            onClick={() => setThoughtOpen((prev) => !prev)}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-hover hover:text-ink-strong"
-          >
-            {thoughtOpen ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
+      {(message.thought || (message.tool_steps && message.tool_steps.length > 0)) && (() => {
+        const steps = message.tool_steps ?? [];
+        const totalMs = steps.reduce((acc, s) => acc + (s.duration_ms || 0), 0);
+        const errCount = steps.filter((s) => s.is_error).length;
+        const label =
+          steps.length > 0
+            ? `Thought · ${steps.length} ${steps.length === 1 ? "tool" : "tools"}${
+                totalMs > 0 ? ` · ${(totalMs / 1000).toFixed(1)}s` : ""
+              }${errCount > 0 ? ` · ${errCount} err` : ""}`
+            : "Thought";
+        return (
+          <div className="block max-w-full">
+            <button
+              type="button"
+              onClick={() => setThoughtOpen((prev) => !prev)}
+              className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+            >
+              {thoughtOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              <span>{label}</span>
+            </button>
+            {thoughtOpen && (
+              <div className="mt-1.5 space-y-2">
+                {message.thought && (
+                  <div className="whitespace-pre-wrap rounded-xl border border-line bg-card/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
+                    {message.thought}
+                  </div>
+                )}
+                {steps.length > 0 && (
+                  <div className="space-y-1.5">
+                    {steps.map((step) => (
+                      <ToolStepCard
+                        key={step.tool_call_id}
+                        step={step}
+                        defaultOpen={showStepsVerbose}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
-            <span>Thought</span>
-          </button>
-          {thoughtOpen && (
-            <div className="mt-1 whitespace-pre-wrap rounded-xl border border-line bg-card/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
-              {message.thought}
-            </div>
-          )}
-        </div>
-      )}
-
-      {message.tool_steps && message.tool_steps.length > 0 && (
-        <div className="space-y-1.5">
-          {message.tool_steps.map((step) => (
-            <ToolStepCard key={step.tool_call_id} step={step} defaultOpen={showStepsVerbose} />
-          ))}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {message.content && <SimpleMarkdown content={message.content} />}
 
