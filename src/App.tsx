@@ -414,6 +414,7 @@ export default function App() {
     inputRef.current?.focus();
   };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [brokenImages, setBrokenImages] = useState<Record<number, boolean>>({});
   const [attachedFiles, setAttachedFiles] = useState<
     Array<{
       id: string;
@@ -494,14 +495,34 @@ export default function App() {
     const files = Array.from(fileList);
     for (const file of files) {
       if (folderNames.has(file.name) && file.size === 0) continue;
-      if (file.type.startsWith("image/")) {
+      if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg|heic|heif|tiff?)$/i.test(file.name)) {
         const dataUrl = await new Promise<string | null>((resolve) => {
           const reader = new FileReader();
           reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
           reader.onerror = () => resolve(null);
           reader.readAsDataURL(file);
         });
-        if (dataUrl) setAttachedImages((prev) => [...prev, dataUrl]);
+        // Verify browser can actually render this image format; otherwise attach as a clean file chip
+        const canRender = dataUrl
+          ? await new Promise<boolean>((resolve) => {
+              const probe = new Image();
+              probe.onload = () => resolve(true);
+              probe.onerror = () => resolve(false);
+              probe.src = dataUrl;
+            })
+          : false;
+        if (dataUrl && canRender) {
+          setAttachedImages((prev) => [...prev, dataUrl]);
+        } else {
+          nextChips.push({
+            id: uid(),
+            name: file.name || "image",
+            kind: "file",
+            sizeLabel: formatBytesLabel(file.size),
+            path: (file as File & { path?: string }).path || undefined,
+            dataUrl: dataUrl ?? undefined,
+          });
+        }
         continue;
       }
 
@@ -975,6 +996,7 @@ export default function App() {
       if (preset === undefined) {
         setInput("");
         setAttachedImages([]);
+        setBrokenImages({});
         setAttachedFiles([]);
       }
       return;
@@ -1022,6 +1044,7 @@ export default function App() {
 
     setInput("");
     setAttachedImages([]);
+    setBrokenImages({});
     setAttachedFiles([]);
     setBusy(true);
     setThinkingStatus(`Waiting on ${activeModel.name}…`);
@@ -2773,14 +2796,22 @@ export default function App() {
                               filename: `attachment-${idx + 1}.png`,
                             })
                           }
-                          className="block overflow-hidden rounded-lg border border-line shadow-sm transition hover:border-accent"
+                          className="block overflow-hidden rounded-lg border border-line bg-canvas shadow-sm transition hover:border-accent"
                           title="Click to preview"
                         >
-                          <img
-                            src={src}
-                            alt={`Attachment ${idx + 1}`}
-                            className="h-16 w-16 object-cover"
-                          />
+                          {brokenImages[idx] ? (
+                            <span className="flex h-16 w-16 flex-col items-center justify-center gap-0.5 px-1 text-[9px] text-ink-muted">
+                              <FileText className="h-4 w-4 text-accent" />
+                              <span className="max-w-full truncate">Image</span>
+                            </span>
+                          ) : (
+                            <img
+                              src={src}
+                              alt={`Attachment ${idx + 1}`}
+                              onError={() => setBrokenImages((prev) => ({ ...prev, [idx]: true }))}
+                              className="h-16 w-16 object-cover"
+                            />
+                          )}
                         </button>
                         <button
                           type="button"
