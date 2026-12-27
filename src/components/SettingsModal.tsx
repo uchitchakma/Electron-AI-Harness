@@ -3,6 +3,8 @@ import {
   Activity,
   Bell,
   Briefcase,
+  ChevronLeft,
+  ChevronRight,
   Cpu,
   Globe,
   KeyRound,
@@ -224,6 +226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onWorkspaceChange,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [mobileSubpageOpen, setMobileSubpageOpen] = useState(false);
   const [query, setQuery] = useState("");
 
   // Add model form
@@ -595,15 +598,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-2 sm:p-4 backdrop-blur-[2px]"
+      onClick={() => {
+        setMobileSubpageOpen(false);
+        onClose();
+      }}
     >
       <div
-        className="flex h-[82vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl"
+        className="flex h-[88vh] w-full max-w-4xl overflow-hidden rounded-2xl border border-line bg-canvas shadow-2xl md:h-[82vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Left Settings Sidebar */}
-        <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-sidebar p-3">
+        {/* Left Settings Sidebar (full-page menu on mobile when no subpage open) */}
+        <aside
+          className={`${
+            mobileSubpageOpen ? "hidden md:flex" : "flex"
+          } w-full shrink-0 flex-col border-r border-line bg-sidebar p-3 md:w-60`}
+        >
+          <div className="mb-3 flex items-center justify-between md:hidden">
+            <h2 className="px-1 text-base font-semibold text-ink-strong">Settings</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSubpageOpen(false);
+                onClose();
+              }}
+              className="rounded-full border border-line bg-card p-1.5 text-ink-muted transition hover:text-ink-strong"
+              aria-label="Close settings"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-subtle" />
             <input
@@ -629,15 +653,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setTab(item.id)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                        onClick={() => {
+                          setTab(item.id);
+                          setMobileSubpageOpen(true);
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-[13.5px] transition md:px-2 md:py-1.5 md:text-[13px] ${
                           active
                             ? "bg-hover font-medium text-ink-strong"
                             : "text-ink hover:bg-hover/60"
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                        <span className="truncate">{item.label}</span>
+                        <Icon className="h-4 w-4 shrink-0 text-ink-muted md:h-3.5 md:w-3.5" />
+                        <span className="flex-1 truncate">{item.label}</span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-ink-subtle md:hidden" />
                       </button>
                     );
                   })}
@@ -655,10 +683,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </aside>
 
-        {/* Right Content */}
-        <div className="flex min-w-0 flex-1 flex-col bg-canvas">
-          <div className="flex items-start justify-between px-8 pt-6 pb-2">
-            <div>
+        {/* Right Content (full-page subpage on mobile after tapping a setting) */}
+        <div
+          className={`${
+            mobileSubpageOpen ? "flex" : "hidden md:flex"
+          } min-w-0 flex-1 flex-col bg-canvas`}
+        >
+          <div className="flex items-start justify-between px-4 pt-4 pb-2 md:px-8 md:pt-6">
+            <div className="min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileSubpageOpen(false)}
+                className="mb-2 inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-accent transition hover:bg-hover md:hidden"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>Settings</span>
+              </button>
               <h2 className="text-xl font-semibold text-ink-strong capitalize">
                 {tab === "shortcuts" ? "Keyboard Shortcuts" : tab}
               </h2>
