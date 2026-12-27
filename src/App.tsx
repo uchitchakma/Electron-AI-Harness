@@ -1482,12 +1482,19 @@ export default function App() {
 
       {/* Left Sidebar (overlay drawer on mobile/tablet, docked on desktop) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-line/80 bg-sidebar px-2.5 py-2.5 shadow-2xl transition-all duration-300 ease-out lg:static lg:z-auto lg:w-60 lg:max-w-none lg:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-line/80 bg-sidebar px-2.5 pb-2.5 shadow-2xl transition-all duration-300 ease-out lg:static lg:z-auto lg:w-60 lg:max-w-none lg:shadow-none ${
+          typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+            ? "pt-9"
+            : "pt-2.5"
+        } ${
           sidebarOpen
             ? "translate-x-0 opacity-100"
             : "-translate-x-full opacity-0 pointer-events-none lg:-ml-60 lg:translate-x-0"
         }`}
       >
+          {typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && (
+            <div data-tauri-drag-region className="fixed left-0 top-0 h-9 w-60 lg:absolute lg:w-full" />
+          )}
           {/* Primary Action */}
           <button
             type="button"
@@ -2413,8 +2420,15 @@ export default function App() {
             </div>
           </div>
         )}
-        {/* Top Bar */}
-        <header className="flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-sidebar/50 px-3">
+        {/* Top Bar (also acts as native macOS window drag region) */}
+        <header
+          data-tauri-drag-region
+          className={`flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-sidebar/50 pr-3 ${
+            typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && !sidebarOpen
+              ? "pl-[78px]"
+              : "pl-3"
+          }`}
+        >
           <div className="flex min-w-0 items-center gap-1.5">
             <button
               type="button"

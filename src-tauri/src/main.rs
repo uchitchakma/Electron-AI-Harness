@@ -70,14 +70,8 @@ fn mac_titlebar_offset(app: &AppHandle) -> f64 {
             let scale = win.scale_factor().unwrap_or(1.0);
             let outer_h = win.outer_size().map(|s| s.height as f64 / scale).unwrap_or(0.0);
             let inner_h = win.inner_size().map(|s| s.height as f64 / scale).unwrap_or(0.0);
-            let diff = (outer_h - inner_h).max(0.0);
-            if diff >= 16.0 {
-                return diff;
-            }
-            // Standard macOS titlebar height when non-fullscreen
-            if !win.is_fullscreen().unwrap_or(false) {
-                return 28.0;
-            }
+            // With titleBarStyle: "Overlay", outer_h == inner_h so offset is 0.0
+            return (outer_h - inner_h).max(0.0);
         }
     }
     0.0
