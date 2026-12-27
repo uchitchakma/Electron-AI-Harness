@@ -216,6 +216,8 @@ export const RightPanel: React.FC<{
   const liveContainerRef = useRef<HTMLDivElement>(null);
   const liveImgRef = useRef<HTMLImageElement>(null);
   const nativeSlotRef = useRef<HTMLDivElement>(null);
+  const browserToolbarRef = useRef<HTMLFormElement>(null);
+  const [nativeZoom, setNativeZoom] = useState<number>(0.78);
   const lastViewportRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const resizeTimerRef = useRef<number | null>(null);
   const wheelTimerRef = useRef<number | null>(null);
@@ -509,47 +511,66 @@ export const RightPanel: React.FC<{
     const el = nativeSlotRef.current;
     if (!el) return;
     const syncNative = () => {
+      const el = nativeSlotRef.current;
+      if (!el) return;
       const r = el.getBoundingClientRect();
-      if (r.width < 50 || r.height < 50) return;
-      // Ensure we never overlap the URL bar above the slot
-      const top = Math.max(0, Math.round(r.top));
+      const tbRect = browserToolbarRef.current?.getBoundingClientRect();
+      // Hard floor: NEVER allow the native WKWebView to overlap the URL bar above it
+      const minTop = tbRect ? Math.ceil(tbRect.bottom) : Math.ceil(r.top);
+      const top = Math.max(minTop, Math.round(r.top));
       const left = Math.max(0, Math.round(r.left));
       const w = Math.max(100, Math.round(Math.min(r.width, window.innerWidth - left)));
-      const h = Math.max(100, Math.round(Math.min(r.height, window.innerHeight - top)));
+      const h = Math.max(100, Math.round(window.innerHeight - top));
+      if (w < 50 || h < 50) return;
       void tauriInvoke("browser_set_bounds", {
         x: left,
         y: top,
         width: w,
         height: h,
       });
-      // Gently scale down narrow panes so desktop-width sites like Google fit cleanly
-      const autoZoom = w < 520 ? 0.78 : w < 680 ? 0.88 : 1.0;
-      void tauriInvoke("browser_set_zoom", { factor: autoZoom });
+      void tauriInvoke("browser_set_zoom", { factor: nativeZoom });
     };
     const r = el.getBoundingClientRect();
+    const tbRect = browserToolbarRef.current?.getBoundingClientRect();
+    const initTop = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.max(0, Math.round(r.top)));
+    const initLeft = Math.max(0, Math.round(r.left));
     setNativeError("");
     void tauriInvoke("browser_open", {
       url: /^https?:\/\//i.test(nativeUrl) ? nativeUrl : `https://${nativeUrl}`,
-      x: Math.max(0, Math.round(r.left)),
-      y: Math.max(0, Math.round(r.top)),
-      width: Math.max(100, Math.round(Math.min(r.width, window.innerWidth - Math.max(0, r.left)))),
-      height: Math.max(100, Math.round(Math.min(r.height, window.innerHeight - Math.max(0, r.top)))),
+      x: initLeft,
+      y: initTop,
+      width: Math.max(100, Math.round(Math.min(r.width, window.innerWidth - initLeft))),
+      height: Math.max(100, Math.round(window.innerHeight - initTop)),
     }).then(() => {
       syncNative();
     });
-    const t1 = window.setTimeout(syncNative, 120);
-    const t2 = window.setTimeout(syncNative, 350);
+    const t1 = window.setTimeout(syncNative, 150);
+    const t2 = window.setTimeout(syncNative, 400);
     const ro = new ResizeObserver(syncNative);
     ro.observe(el);
+    if (browserToolbarRef.current) ro.observe(browserToolbarRef.current);
     window.addEventListener("resize", syncNative);
+    // Keep URL bar synced as user clicks links or searches inside WKWebView
+    const urlTimer = window.setInterval(() => {
+      void tauriInvoke<string | null>("browser_get_url").then((liveUrl) => {
+        if (liveUrl && liveUrl !== "about:blank") {
+          setTabs((prev) =>
+            prev.map((t) =>
+              t.id === activeTabId && t.url !== liveUrl ? { ...t, url: liveUrl } : t
+            )
+          );
+        }
+      });
+    }, 1000);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      window.clearInterval(urlTimer);
       ro.disconnect();
       window.removeEventListener("resize", syncNative);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isNativeBrowserShowing, nativeUrl, width]);
+  }, [isNativeBrowserShowing, nativeUrl, width, nativeZoom]);
 
   // Match Playwright viewport to the actual Right Panel container size (browser dev preview only)
   const activeTabForResize = tabs.find((t) => t.id === activeTabId);
@@ -1565,6 +1586,7 @@ export const RightPanel: React.FC<{
               <div className="flex flex-1 flex-col overflow-hidden">
                 {/* Antigravity-style browser toolbar */}
                 <form
+                  ref={browserToolbarRef}
                   onSubmit={(e) => {
                     e.preventDefault();
                     const raw = (activeTab.url ?? "").trim();
@@ -1583,7 +1605,7 @@ export const RightPanel: React.FC<{
                       void navigateLiveBrowser(normalized);
                     }
                   }}
-                  className="flex items-center gap-1 border-b border-line/70 bg-card/60 px-2 py-1.5"
+                  className="flex shrink-0 min-h-[42px] items-center gap-1 border-b border-line/70 bg-card px-2 py-1.5"
                 >
                   <button
                     type="button"
@@ -1637,48 +1659,72 @@ export const RightPanel: React.FC<{
                     />
                   </div>
 
-                  {!isTauriRuntime() && (
-                    <button
-                      type="button"
-                      onClick={() => void toggleBrowserHeadless()}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                        !browserHeadless
-                          ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-500"
-                          : "border-line bg-card text-ink-muted hover:text-ink-strong"
-                      }`}
-                      title={
-                        !browserHeadless
-                          ? "Visible Chrome (recommended): AI and you share a real native Chrome window. Click for Headless."
-                          : "Headless Chrome: runs hidden in background. Click to switch to Visible Chrome."
-                      }
-                    >
-                      {!browserHeadless ? "Chrome" : "Headless"}
-                    </button>
-                  )}
+                  {isTauriRuntime() ? (
+                    <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-line bg-canvas px-1 py-0.5 text-[10px] font-medium text-ink-muted">
+                      <button
+                        type="button"
+                        onClick={() => setNativeZoom((z) => Math.max(0.5, Math.round((z - 0.1) * 10) / 10))}
+                        className="px-1 hover:text-ink-strong"
+                        title="Zoom out"
+                      >
+                        −
+                      </button>
+                      <span className="min-w-[28px] text-center font-mono text-[9px] text-ink-strong">
+                        {Math.round(nativeZoom * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setNativeZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 10) / 10))}
+                        className="px-1 hover:text-ink-strong"
+                        title="Zoom in"
+                      >
+                        +
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void toggleBrowserHeadless()}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                          !browserHeadless
+                            ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-500"
+                            : "border-line bg-card text-ink-muted hover:text-ink-strong"
+                        }`}
+                        title={
+                          !browserHeadless
+                            ? "Visible Chrome (recommended): AI and you share a real native Chrome window. Click for Headless."
+                            : "Headless Chrome: runs hidden in background. Click to switch to Visible Chrome."
+                        }
+                      >
+                        {!browserHeadless ? "Chrome" : "Headless"}
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextLive = !activeTab.liveMode;
-                      updateTab(activeTab.id, { liveMode: nextLive });
-                      if (nextLive && !liveBrowser?.screenshot) {
-                        const raw = (activeTab.committedUrl || activeTab.url || DEFAULT_BROWSER_URL).trim();
-                        void navigateLiveBrowser(raw);
-                      }
-                    }}
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                      activeTab.liveMode
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-line bg-card text-ink-muted hover:text-ink-strong"
-                    }`}
-                    title={
-                      activeTab.liveMode
-                        ? "Live Chromium mode (works on Google, YouTube, etc.). Click for iframe mode."
-                        : "Switch to Live Chromium mode"
-                    }
-                  >
-                    {activeTab.liveMode ? "Live" : "Iframe"}
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextLive = !activeTab.liveMode;
+                          updateTab(activeTab.id, { liveMode: nextLive });
+                          if (nextLive && !liveBrowser?.screenshot) {
+                            const raw = (activeTab.committedUrl || activeTab.url || DEFAULT_BROWSER_URL).trim();
+                            void navigateLiveBrowser(raw);
+                          }
+                        }}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                          activeTab.liveMode
+                            ? "border-accent bg-accent-soft text-accent"
+                            : "border-line bg-card text-ink-muted hover:text-ink-strong"
+                        }`}
+                        title={
+                          activeTab.liveMode
+                            ? "Live Chromium mode (works on Google, YouTube, etc.). Click for iframe mode."
+                            : "Switch to Live Chromium mode"
+                        }
+                      >
+                        {activeTab.liveMode ? "Live" : "Iframe"}
+                      </button>
+                    </>
+                  )}
 
                   {(liveBrowser?.url || activeTab.committedUrl) && (
                     <a
