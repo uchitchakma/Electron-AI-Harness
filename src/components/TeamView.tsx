@@ -48,6 +48,7 @@ interface TeamViewProps {
   onDeleteOrg: () => void;
   onAddMessage: (msg: TeamMessage) => void;
   onClearMessages: () => void;
+  openManageSignal?: number;
 }
 
 export const TeamView: React.FC<TeamViewProps> = ({
@@ -66,8 +67,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
   onDeleteOrg,
   onAddMessage,
   onClearMessages,
+  openManageSignal = 0,
 }) => {
-  const [subView, setSubView] = useState<"chat" | "manage">("chat");
+  const [subView, setSubView] = useState<"chat" | "manage">(
+    openManageSignal > 0 ? "manage" : "chat"
+  );
+  useEffect(() => {
+    if (openManageSignal > 0) setSubView("manage");
+  }, [openManageSignal]);
   const [modalTeamId, setModalTeamId] = useState<string | null>(null);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
   const [addAgentModalOpen, setAddAgentModalOpen] = useState(false);

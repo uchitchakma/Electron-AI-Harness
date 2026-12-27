@@ -204,6 +204,8 @@ export default function App() {
   const [newProjectPath, setNewProjectPath] = useState("");
   const [openConvMenuId, setOpenConvMenuId] = useState<string | null>(null);
   const [openProjMenuId, setOpenProjMenuId] = useState<string | null>(null);
+  const [openOrgMenuId, setOpenOrgMenuId] = useState<string | null>(null);
+  const [orgManageSignal, setOrgManageSignal] = useState(0);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -1093,46 +1095,165 @@ export default function App() {
               <div className="space-y-0.5">
                 {orgs.map((org) => {
                   const isActiveOrg = view === "team" && org.id === activeOrgId;
+                  const orgMenuOpen = openOrgMenuId === org.id;
                   return (
-                    <button
+                    <div
                       key={org.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveOrgId(org.id);
-                        if (org.teams[0]) setActiveTeamId(org.id === activeOrgId ? activeTeamId : org.teams[0].id);
-                        setView("team");
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
+                      className={`group/org relative flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition ${
                         isActiveOrg
                           ? "bg-hover font-medium text-ink-strong"
                           : "text-ink hover:bg-hover/70 hover:text-ink-strong"
                       }`}
                     >
-                      {org.avatar ? (
-                        <img
-                          src={org.avatar}
-                          alt={org.name}
-                          className="h-4 w-4 shrink-0 rounded object-cover"
-                        />
-                      ) : (
-                        <Building2 className="h-4 w-4 shrink-0 text-accent" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveOrgId(org.id);
+                          if (org.teams[0]) setActiveTeamId(org.id === activeOrgId ? activeTeamId : org.teams[0].id);
+                          setView("team");
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        {org.avatar ? (
+                          <img
+                            src={org.avatar}
+                            alt={org.name}
+                            className="h-4 w-4 shrink-0 rounded object-cover"
+                          />
+                        ) : (
+                          <Building2 className="h-4 w-4 shrink-0 text-accent" />
+                        )}
+                        <span className="flex-1 truncate">{org.name}</span>
+                      </button>
+
+                      {/* Resting 24x7 indicator */}
+                      <div className={orgMenuOpen ? "hidden" : "flex shrink-0 items-center group-hover/org:hidden"}>
+                        {org.active === true ? (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500"
+                            title="24×7 autonomous mode is ON (using tokens)"
+                          >
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+                            24×7
+                          </span>
+                        ) : (
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-line"
+                            title="24×7 autonomous mode is OFF"
+                          />
+                        )}
+                      </div>
+
+                      {/* Hover 3-dot button */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenOrgMenuId(orgMenuOpen ? null : org.id);
+                        }}
+                        title="Organization options"
+                        aria-label={`Options for ${org.name}`}
+                        className={`shrink-0 rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-ink-strong ${
+                          orgMenuOpen ? "inline-flex" : "hidden group-hover/org:inline-flex"
+                        }`}
+                      >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                      </button>
+
+                      {orgMenuOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-40"
+                            onClick={() => setOpenOrgMenuId(null)}
+                          />
+                          <div className="absolute right-0 top-8 z-50 w-52 rounded-xl border border-line bg-card p-1 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveOrgId(org.id);
+                                if (org.teams[0]) setActiveTeamId(org.teams[0].id);
+                                setView("team");
+                                setOrgManageSignal((n) => n + 1);
+                                setOpenOrgMenuId(null);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                            >
+                              <Settings className="h-3.5 w-3.5 text-ink-muted" />
+                              Organization Settings
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenOrgMenuId(null);
+                                if (org.active === true) {
+                                  setOrgs((prev) =>
+                                    prev.map((o) => (o.id === org.id ? { ...o, active: false } : o))
+                                  );
+                                } else {
+                                  setConfirmAction({
+                                    title: `Turn ON 24×7 for "${org.name}"?`,
+                                    message: "The main agent will wake up periodically and consume tokens automatically.",
+                                    confirmLabel: "Enable 24×7",
+                                    tone: "accent",
+                                    onConfirm: () => {
+                                      setOrgs((prev) =>
+                                        prev.map((o) => (o.id === org.id ? { ...o, active: true } : o))
+                                      );
+                                    },
+                                  });
+                                }
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                            >
+                              <Clock className="h-3.5 w-3.5 text-ink-muted" />
+                              {org.active === true ? "Pause 24×7 Mode" : "Turn ON 24×7 Mode"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(org.name);
+                                setOpenOrgMenuId(null);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-ink-muted" />
+                              Copy Org Name
+                            </button>
+                            {orgs.length > 1 && (
+                              <>
+                                <div className="my-1 border-t border-line" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenOrgMenuId(null);
+                                    setConfirmAction({
+                                      title: `Delete "${org.name}"?`,
+                                      message: "Are you sure you want to delete this organization and its teams?",
+                                      confirmLabel: "Delete Organization",
+                                      tone: "danger",
+                                      onConfirm: () => {
+                                        setOrgs((prev) => {
+                                          const next = prev.filter((o) => o.id !== org.id);
+                                          if (activeOrgId === org.id && next[0]) {
+                                            setActiveOrgId(next[0].id);
+                                          }
+                                          return next;
+                                        });
+                                        if (activeOrgId === org.id) setView("chat");
+                                      },
+                                    });
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-red-500 hover:bg-hover"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete Organization
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
                       )}
-                      <span className="flex-1 truncate">{org.name}</span>
-                      {org.active === true ? (
-                        <span
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500"
-                          title="24×7 autonomous mode is ON (using tokens)"
-                        >
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
-                          24×7
-                        </span>
-                      ) : (
-                        <span
-                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-line"
-                          title="24×7 autonomous mode is OFF"
-                        />
-                      )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1950,6 +2071,7 @@ export default function App() {
                 mode={mode}
                 canDeleteOrg={orgs.length > 1}
                 onSelectTeam={setActiveTeamId}
+                openManageSignal={orgManageSignal}
                 onUpdateOrg={(updater) =>
                   setOrgs((prev) =>
                     prev.map((o) => (o.id === currentOrg.id ? updater(o) : o))
