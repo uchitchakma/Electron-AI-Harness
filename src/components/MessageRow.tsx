@@ -21,6 +21,7 @@ import {
 import type { Message, ToolResult } from "../types";
 import { relativeTime } from "../bridge";
 import { formatToolTarget } from "../agent/tools";
+import { MediaPreviewModal, triggerMediaDownload, type PreviewMediaItem } from "./MediaPreviewModal";
 
 function renderInline(text: string): React.ReactNode[] {
   const parts = text.split(
@@ -448,13 +449,7 @@ function extractMediaFromText(content: string): Array<{ kind: "image" | "video";
 }
 
 function downloadMedia(url: string, filename: string) {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noreferrer";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  triggerMediaDownload(url, filename);
 }
 
 export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean }> = ({
@@ -463,6 +458,7 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
 }) => {
   const [thoughtOpen, setThoughtOpen] = useState(showStepsVerbose);
   const [copied, setCopied] = useState(false);
+  const [previewItem, setPreviewItem] = useState<PreviewMediaItem | null>(null);
 
   if (message.role === "user") {
     return (
@@ -470,12 +466,26 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
         {message.images && message.images.length > 0 && (
           <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
             {message.images.map((src, i) => (
-              <img
+              <button
                 key={i}
-                src={src}
-                alt={`Attached screenshot ${i + 1}`}
-                className="max-h-56 rounded-xl border border-line object-contain shadow-sm"
-              />
+                type="button"
+                onClick={() =>
+                  setPreviewItem({
+                    kind: "image",
+                    url: src,
+                    label: `Attached image ${i + 1}`,
+                    filename: `attachment-${i + 1}.png`,
+                  })
+                }
+                className="overflow-hidden rounded-xl border border-line bg-card shadow-sm transition hover:border-accent"
+                title="Click to preview"
+              >
+                <img
+                  src={src}
+                  alt={`Attached screenshot ${i + 1}`}
+                  className="max-h-56 object-contain"
+                />
+              </button>
             ))}
           </div>
         )}
@@ -484,6 +494,7 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
             {message.content}
           </div>
         )}
+        <MediaPreviewModal item={previewItem} onClose={() => setPreviewItem(null)} />
       </div>
     );
   }
@@ -578,24 +589,36 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
                   className="max-w-md w-full overflow-hidden rounded-2xl border border-line bg-card/80 shadow-sm sm:w-auto"
                 >
                   {item.kind === "video" ? (
-                    <video
-                      src={item.url}
-                      controls
-                      playsInline
-                      className="max-h-72 w-full bg-black object-contain"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem({ ...item, filename: defaultName })}
+                      className="block w-full bg-black text-left"
+                      title="Click to preview video"
+                    >
+                      <video
+                        src={item.url}
+                        controls
+                        playsInline
+                        className="max-h-72 w-full bg-black object-contain"
+                      />
+                    </button>
                   ) : item.kind === "audio" ? (
                     <div className="p-3">
                       <audio src={item.url} controls className="w-64 max-w-full" />
                     </div>
                   ) : (
-                    <a href={item.url} target="_blank" rel="noreferrer" className="block">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem({ ...item, filename: defaultName })}
+                      className="block w-full bg-canvas"
+                      title="Click to preview full size"
+                    >
                       <img
                         src={item.url}
                         alt={item.label || `Generated image ${idx + 1}`}
-                        className="max-h-80 w-full bg-canvas object-contain"
+                        className="max-h-80 w-full bg-canvas object-contain transition hover:opacity-95"
                       />
-                    </a>
+                    </button>
                   )}
                   <div className="flex items-center justify-between gap-2 border-t border-line/70 px-3 py-1.5 text-[11px]">
                     <span className="min-w-0 truncate text-ink-muted">
@@ -655,6 +678,7 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
         </button>
         <span className="ml-1 text-[11px]">{relativeTime(message.created_at)}</span>
       </div>
+      <MediaPreviewModal item={previewItem} onClose={() => setPreviewItem(null)} />
     </div>
   );
 };

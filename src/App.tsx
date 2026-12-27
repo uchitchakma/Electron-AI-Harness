@@ -63,6 +63,7 @@ import { AutomationsView } from "./components/AutomationsView";
 import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
+import { MediaPreviewModal, type PreviewMediaItem } from "./components/MediaPreviewModal";
 import { OnboardingModal } from "./components/OnboardingModal";
 import {
   ProjectSettingsModal,
@@ -403,6 +404,7 @@ export default function App() {
     inputRef.current?.focus();
   };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [composerPreview, setComposerPreview] = useState<PreviewMediaItem | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const dragCounterRef = useRef(0);
   const attachDroppedFiles = async (fileList: FileList | File[]) => {
@@ -2175,11 +2177,25 @@ export default function App() {
                   <div className="mb-2 flex flex-wrap gap-2">
                     {attachedImages.map((src, idx) => (
                       <div key={idx} className="group relative">
-                        <img
-                          src={src}
-                          alt={`Attachment ${idx + 1}`}
-                          className="h-16 w-16 rounded-lg border border-line object-cover shadow-sm"
-                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComposerPreview({
+                              kind: "image",
+                              url: src,
+                              label: `Attachment ${idx + 1}`,
+                              filename: `attachment-${idx + 1}.png`,
+                            })
+                          }
+                          className="block overflow-hidden rounded-lg border border-line shadow-sm transition hover:border-accent"
+                          title="Click to preview"
+                        >
+                          <img
+                            src={src}
+                            alt={`Attachment ${idx + 1}`}
+                            className="h-16 w-16 object-cover"
+                          />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
@@ -3479,6 +3495,7 @@ export default function App() {
         </div>
       )}
 
+      <MediaPreviewModal item={composerPreview} onClose={() => setComposerPreview(null)} />
       {addingOrg && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
