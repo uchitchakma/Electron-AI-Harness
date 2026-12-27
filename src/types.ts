@@ -319,6 +319,7 @@ export interface TeamMember {
   goal: string;
   enabled: boolean;
   connectedTo: string[];
+  locked?: boolean;
 }
 
 export interface TeamMessage {
@@ -355,11 +356,12 @@ export const TEAM_PRESETS: Array<{ id: string; name: string; members: TeamMember
     members: [
       {
         id: "ceo",
-        name: "Aria",
-        role: "CEO",
-        goal: "Act as Chief Executive and main point of contact. Break every owner goal into clear, numbered tasks with owners and deadlines. Coordinate Executive, Tech, Marketing, and SEO teams; request budget checks from Finance and security reviews from Access before approving launches. Summarize decisions concisely.",
+        name: "Electron",
+        role: "Main Agent · CEO",
+        goal: "Act as Electron, the main point of contact and chief coordinator. Break every owner goal into clear, numbered tasks with owners and deadlines. Coordinate Executive, Tech, Marketing, and SEO teams; request budget checks from Finance and security reviews from Access before approving launches. Summarize decisions concisely.",
         enabled: true,
         connectedTo: ["finance", "access"],
+        locked: true,
       },
       {
         id: "finance",

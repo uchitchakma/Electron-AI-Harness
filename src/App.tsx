@@ -164,7 +164,30 @@ export default function App() {
   );
   const [orgs, setOrgs] = useState<Organization[]>(() => {
     const saved = loadJson<Organization[]>(STORAGE_ORGS, []);
-    return saved.length > 0 ? saved : DEFAULT_ORGANIZATIONS;
+    const base = saved.length > 0 ? saved : DEFAULT_ORGANIZATIONS;
+    // Enforce undeletable, non-renamable main agent named "Electron" in every org
+    return base.map((org) => {
+      const targetMainId =
+        org.mainAgentId ?? org.teams[0]?.members[0]?.id ?? null;
+      return {
+        ...org,
+        mainAgentId: targetMainId,
+        teams: org.teams.map((t) => ({
+          ...t,
+          members: t.members.map((m) =>
+            m.id === targetMainId || m.id === "ceo"
+              ? {
+                  ...m,
+                  name: "Electron",
+                  role: m.role === "CEO" ? "Main Agent · CEO" : m.role,
+                  enabled: true,
+                  locked: true,
+                }
+              : m
+          ),
+        })),
+      };
+    });
   });
   const [activeOrgId, setActiveOrgId] = useState<string>(() => {
     const saved = loadJson<Organization[]>(STORAGE_ORGS, []);

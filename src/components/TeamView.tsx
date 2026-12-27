@@ -126,7 +126,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
     setShowPresetPicker(false);
   };
 
+  const isLockedAgent = (m: TeamMember) =>
+    Boolean(m.locked || m.id === organization.mainAgentId || m.id === "ceo");
+
   const handleDeleteTeam = (teamId: string) => {
+    const team = teams.find((t) => t.id === teamId);
+    if (team?.members.some(isLockedAgent)) return;
     onUpdateOrg((org) => ({
       ...org,
       teams: org.teams.filter((t) => t.id !== teamId),
@@ -186,6 +191,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
   };
 
   const handleToggleAgent = (teamId: string, memberId: string) => {
+    const found = teams.find((t) => t.id === teamId)?.members.find((m) => m.id === memberId);
+    if (found && isLockedAgent(found)) return;
     onUpdateOrg((org) => ({
       ...org,
       teams: org.teams.map((t) =>
@@ -202,9 +209,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
   };
 
   const handleDeleteAgent = (teamId: string, memberId: string) => {
+    const found = teams.find((t) => t.id === teamId)?.members.find((m) => m.id === memberId);
+    if (found && isLockedAgent(found)) return;
     onUpdateOrg((org) => ({
       ...org,
-      mainAgentId: org.mainAgentId === memberId ? null : org.mainAgentId,
       teams: org.teams.map((t) =>
         t.id === teamId ? { ...t, members: t.members.filter((m) => m.id !== memberId) } : t
       ),
@@ -478,9 +486,13 @@ export const TeamView: React.FC<TeamViewProps> = ({
               <div className="flex flex-col items-center justify-center pt-20 text-center">
                 <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
                   {selectedEntry ? (
-                    <UserCheck className="h-5 w-5" />
+                    isLockedAgent(selectedEntry.member) ? (
+                      <ElectronLogo className="h-7 w-7" />
+                    ) : (
+                      <UserCheck className="h-5 w-5" />
+                    )
                   ) : (
-                    <Users className="h-5 w-5" />
+                    <ElectronLogo className="h-7 w-7" />
                   )}
                 </div>
                 <h2 className="text-xl font-semibold tracking-tight text-ink-strong">
@@ -488,7 +500,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     ? selectedEntry.member.name
                     : mainEntry
                       ? mainEntry.member.name
-                      : organization.name}
+                      : "Electron"}
                 </h2>
                 <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
                   {selectedEntry ? (
@@ -670,24 +682,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
 
               {allAgents.length > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
-                  <UserCheck className="h-4 w-4 shrink-0 text-accent" />
+                  <ElectronLogo className="h-4 w-4 shrink-0" />
                   <div>
-                    <div className="text-[10px] font-medium text-ink-subtle">Main Agent</div>
-                    <div className="relative flex items-center">
-                      <select
-                        value={mainEntry?.member.id ?? ""}
-                        onChange={(e) =>
-                          onUpdateOrg((org) => ({ ...org, mainAgentId: e.target.value }))
-                        }
-                        className="appearance-none bg-transparent pr-5 text-xs font-semibold text-ink-strong focus:outline-none"
-                      >
-                        {allAgents.map((a) => (
-                          <option key={a.key} value={a.member.id}>
-                            {a.member.name} · {a.member.role} ({a.team.name})
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown className="pointer-events-none absolute right-0 h-3 w-3 text-ink-subtle" />
+                    <div className="text-[10px] font-medium text-ink-subtle">Main Agent (locked)</div>
+                    <div className="text-xs font-semibold text-ink-strong">
+                      Electron · {mainEntry?.member.role ?? "Main Agent · CEO"}
                     </div>
                   </div>
                 </div>
@@ -722,7 +721,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       <Users className="h-4 w-4 text-accent" />
                       <h3 className="text-sm font-semibold text-ink-strong">{t.name}</h3>
                     </div>
-                    {teams.length > 1 && (
+                    {teams.length > 1 && !t.members.some(isLockedAgent) && (
                       <button
                         type="button"
                         onClick={() => handleDeleteTeam(t.id)}
@@ -906,34 +905,45 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 {modalTeam.members.length === 0 ? (
                   <p className="text-xs text-ink-subtle">No agents yet. Add one above!</p>
                 ) : (
-                  modalTeam.members.map((m) => (
+                  modalTeam.members.map((m) => {
+                    const locked = isLockedAgent(m);
+                    return (
                     <div
                       key={m.id}
                       className="space-y-2 rounded-xl border border-line bg-canvas p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div>
+                        <div className="flex items-center gap-1.5">
+                          {locked && <ElectronLogo className="h-4 w-4 shrink-0" />}
                           <span className="text-xs font-semibold text-ink-strong">{m.name}</span>
-                          <span className="ml-1.5 text-[11px] text-accent">· {m.role}</span>
+                          <span className="text-[11px] text-accent">· {m.role}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAgent(modalTeam.id, m.id)}
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                              m.enabled ? "bg-accent-soft text-accent" : "bg-line/70 text-ink-muted"
-                            }`}
-                          >
-                            {m.enabled ? "Active" : "Paused"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAgent(modalTeam.id, m.id)}
-                            className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-600"
-                            aria-label={`Remove ${m.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {locked ? (
+                            <span className="rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">
+                              Main · Locked
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAgent(modalTeam.id, m.id)}
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                  m.enabled ? "bg-accent-soft text-accent" : "bg-line/70 text-ink-muted"
+                                }`}
+                              >
+                                {m.enabled ? "Active" : "Paused"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAgent(modalTeam.id, m.id)}
+                                className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-600"
+                                aria-label={`Remove ${m.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                       <textarea
@@ -945,7 +955,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
                         className="w-full resize-none rounded-lg border border-line bg-card px-2.5 py-1.5 text-[11px] text-ink focus:border-accent focus:outline-none"
                       />
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
