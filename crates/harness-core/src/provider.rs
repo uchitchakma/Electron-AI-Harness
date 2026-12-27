@@ -124,7 +124,7 @@ pub fn extract_llama_cli_reply(stdout: &str, prompt: &str) -> String {
     };
 
     let mut trimmed = after_prompt;
-    for marker in ["[ Prompt:", "\nExiting...", "<|end|>"] {
+    for marker in ["[ Prompt:", "\nExiting...", "<|end|>", "[end of text]", "<|user|>"] {
         if let Some(idx) = trimmed.find(marker) {
             trimmed = &trimmed[..idx];
         }
@@ -132,13 +132,18 @@ pub fn extract_llama_cli_reply(stdout: &str, prompt: &str) -> String {
     trimmed.trim().to_string()
 }
 
-fn find_llama_cli() -> String {
-    for candidate in ["/opt/homebrew/bin/llama-cli", "/usr/local/bin/llama-cli"] {
+fn find_llama_bin() -> (String, bool) {
+    for candidate in ["/opt/homebrew/bin/llama-completion", "/usr/local/bin/llama-completion"] {
         if std::path::Path::new(candidate).exists() {
-            return candidate.to_string();
+            return (candidate.to_string(), true);
         }
     }
-    "llama-cli".to_string()
+    for candidate in ["/opt/homebrew/bin/llama-cli", "/usr/local/bin/llama-cli"] {
+        if std::path::Path::new(candidate).exists() {
+            return (candidate.to_string(), false);
+        }
+    }
+    ("llama-completion".to_string(), true)
 }
 
 /// Local GGUF runtime adapter for the bundled Electron AI 300M model (or any user `.gguf`).
@@ -182,27 +187,32 @@ impl ModelProvider for LocalGgufProvider {
 
         let prompt = format_electron_prompt(messages);
         let ctx = self.profile.context_length.clamp(512, 2048);
-        let bin = find_llama_cli();
+        let (bin, is_completion) = find_llama_bin();
 
-        let output = tokio::process::Command::new(&bin)
-            .args([
-                "-m",
-                &path,
-                "-p",
-                &prompt,
-                "-n",
-                "512",
-                "--temp",
-                "0.25",
-                "--repeat-penalty",
-                "1.15",
-                "--repeat-last-n",
-                "64",
-                "--single-turn",
-                "--no-display-prompt",
-                "-c",
-                &ctx.to_string(),
-            ])
+        let mut cmd = tokio::process::Command::new(&bin);
+        cmd.args([
+            "-m",
+            &path,
+            "-p",
+            &prompt,
+            "-n",
+            "512",
+            "--temp",
+            "0.25",
+            "--repeat-penalty",
+            "1.15",
+            "--repeat-last-n",
+            "64",
+            "--no-display-prompt",
+            "-c",
+            &ctx.to_string(),
+        ]);
+        if is_completion {
+            cmd.args(["--no-conversation", "-r", "<|end|>", "-r", "<|user|>"]);
+        } else {
+            cmd.arg("--single-turn");
+        }
+        let output = cmd
             .output()
             .await
             .map_err(|e| {
