@@ -326,6 +326,8 @@ export interface TeamMessage {
   memberId: string;
   memberName: string;
   memberRole: string;
+  targetMemberId?: string;
+  targetName?: string;
   content: string;
   created_at: string;
 }

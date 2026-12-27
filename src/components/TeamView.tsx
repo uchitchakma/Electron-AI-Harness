@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { sendTurn, uid } from "../bridge";
+import { ElectronLogo } from "./ElectronLogo";
 import { MessageRow } from "./MessageRow";
 import {
   TEAM_PRESETS,
@@ -64,6 +65,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [agentGoal, setAgentGoal] = useState("");
   const [topic, setTopic] = useState("");
   const [running, setRunning] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState<string>("all");
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
 
   const teams = organization.teams;
   const allAgents = teams.flatMap((t) =>
@@ -71,6 +74,17 @@ export const TeamView: React.FC<TeamViewProps> = ({
   );
   const mainEntry =
     allAgents.find((a) => a.member.id === organization.mainAgentId) ?? allAgents[0];
+  const selectedEntry =
+    selectedAgentId !== "all"
+      ? allAgents.find((a) => a.member.id === selectedAgentId) ?? null
+      : null;
+  const visibleMessages = selectedEntry
+    ? messages.filter(
+        (m) =>
+          m.memberId === selectedEntry.member.id ||
+          m.targetMemberId === selectedEntry.member.id
+      )
+    : messages;
   const modalTeam = modalTeamId ? teams.find((t) => t.id === modalTeamId) ?? null : null;
 
   const handleAddPresetTeam = (presetId: string) => {
@@ -200,9 +214,79 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const handleRunRound = async (e: React.FormEvent) => {
     e.preventDefault();
     const goalText = topic.trim();
+    if (!goalText || allAgents.length === 0 || running) return;
+
+    // Check if user @mentioned a specific agent directly in the message
+    const mentionedEntry = !selectedEntry
+      ? allAgents.find((a) => {
+          const escaped = a.member.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return new RegExp(`@${escaped}\\b`, "i").test(goalText);
+        }) ?? null
+      : null;
+
+    const directTarget = selectedEntry ?? mentionedEntry;
+
+    if (directTarget) {
+      setRunning(true);
+      const userMsg: TeamMessage = {
+        id: uid(),
+        memberId: "user",
+        memberName: "You",
+        memberRole: organization.name,
+        targetMemberId: directTarget.member.id,
+        targetName: directTarget.member.name,
+        content: goalText,
+        created_at: new Date().toISOString(),
+      };
+      onAddMessage(userMsg);
+      setTopic("");
+
+      try {
+        const recentForAgent = [...messages, userMsg]
+          .filter(
+            (m) =>
+              m.memberId === directTarget.member.id ||
+              m.targetMemberId === directTarget.member.id
+          )
+          .slice(-8)
+          .map((m) =>
+            m.memberId === "user"
+              ? `USER → ${directTarget.member.name}: ${m.content}`
+              : `${m.memberName} (${m.memberRole}): ${m.content}`
+          );
+
+        const promptText = [
+          `You are ${directTarget.member.name}, the ${directTarget.member.role} on the ${directTarget.team.name} team at ${organization.name}.`,
+          `Your instructions: ${directTarget.member.goal}`,
+          "The user is commanding you directly. Respond clearly and concisely with your answer or next action.",
+          recentForAgent.join("\n"),
+        ].join("\n\n");
+
+        const history: Message[] = [
+          { id: uid(), role: "user", content: promptText, created_at: new Date().toISOString() },
+        ];
+        const reply = await sendTurn({ model: activeModel, workspacePath, history, mode });
+        const clean = reply.content.trim() || "(no update)";
+        onAddMessage({
+          id: uid(),
+          memberId: directTarget.member.id,
+          memberName: directTarget.member.name,
+          memberRole: `${directTarget.team.name} · ${directTarget.member.role}`,
+          targetMemberId: "user",
+          targetName: "You",
+          content: clean,
+          created_at: new Date().toISOString(),
+        });
+      } finally {
+        setRunning(false);
+      }
+      return;
+    }
+
+    // All Agents mode: run a round across the active team so agents talk to each other
     const targetTeam = teams.find((t) => t.id === activeTeamId) ?? mainEntry?.team ?? teams[0];
     const active = (targetTeam?.members ?? []).filter((m) => m.enabled);
-    if (!goalText || !targetTeam || active.length === 0 || running) return;
+    if (!targetTeam || active.length === 0) return;
 
     setRunning(true);
     const ordered =
@@ -219,17 +303,23 @@ export const TeamView: React.FC<TeamViewProps> = ({
       memberId: "user",
       memberName: "You",
       memberRole: organization.name,
+      targetMemberId: ordered[0]?.id,
+      targetName: ordered[0]?.name ?? targetTeam.name,
       content: goalText,
       created_at: new Date().toISOString(),
     });
     setTopic("");
 
     try {
-      for (const member of ordered) {
+      for (let idx = 0; idx < ordered.length; idx += 1) {
+        const member = ordered[idx];
+        const nextMember = ordered[idx + 1];
         const promptText = [
           `You are ${member.name}, the ${member.role} on the ${targetTeam.name} team at ${organization.name}.`,
           `Your instructions: ${member.goal}`,
-          "Reply concisely in 1-2 sentences with your next action.",
+          nextMember
+            ? `Reply concisely in 1-2 sentences and hand off clearly to ${nextMember.name} (${nextMember.role}).`
+            : "Reply concisely in 1-2 sentences with your final summary or next action.",
           transcript.slice(-6).join("\n"),
         ].join("\n\n");
 
@@ -244,6 +334,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
           memberId: member.id,
           memberName: member.name,
           memberRole: `${targetTeam.name} · ${member.role}`,
+          targetMemberId: nextMember?.id ?? "user",
+          targetName: nextMember ? nextMember.name : "All Agents",
           content: clean,
           created_at: new Date().toISOString(),
         });
@@ -262,14 +354,101 @@ export const TeamView: React.FC<TeamViewProps> = ({
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
               <Building2 className="h-4 w-4" />
             </div>
-            <div>
+            <div className="relative">
               <div className="text-sm font-semibold text-ink-strong">{organization.name}</div>
-              <div className="text-[11px] text-ink-muted">
-                Talking to{" "}
-                <strong className="text-ink-strong">
-                  {mainEntry ? `${mainEntry.member.name} (${mainEntry.member.role})` : "Team"}
-                </strong>
-              </div>
+              <button
+                type="button"
+                onClick={() => setAgentMenuOpen((v) => !v)}
+                className="mt-0.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 -ml-1.5 text-[11px] text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+              >
+                <span>
+                  {selectedEntry ? (
+                    <>
+                      Direct: <strong className="text-ink-strong">{selectedEntry.member.name}</strong> ({selectedEntry.member.role})
+                    </>
+                  ) : (
+                    <>
+                      Viewing: <strong className="text-ink-strong">All Agents</strong> ({allAgents.length})
+                    </>
+                  )}
+                </span>
+                <ChevronDown className="h-3 w-3 text-ink-subtle" />
+              </button>
+
+              {agentMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setAgentMenuOpen(false)}
+                  />
+                  <div className="absolute left-0 top-12 z-30 w-64 rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAgentId("all");
+                        setAgentMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                        selectedAgentId === "all"
+                          ? "bg-accent-soft font-medium text-ink-strong"
+                          : "text-ink hover:bg-hover"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Users className="h-3.5 w-3.5 text-accent" />
+                        <span>All Agents</span>
+                      </span>
+                      <span className="text-[10px] text-ink-subtle">{messages.length} msgs</span>
+                    </button>
+
+                    <div className="my-1 border-t border-line" />
+
+                    <div className="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+                      {teams.map((t) => (
+                        <div key={t.id}>
+                          <div className="px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                            {t.name}
+                          </div>
+                          {t.members.map((m) => {
+                            const active = selectedAgentId === m.id;
+                            const count = messages.filter(
+                              (msg) => msg.memberId === m.id || msg.targetMemberId === m.id
+                            ).length;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAgentId(m.id);
+                                  onSelectTeam(t.id);
+                                  setAgentMenuOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                                  active
+                                    ? "bg-accent-soft font-medium text-ink-strong"
+                                    : "text-ink hover:bg-hover"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="truncate font-medium text-ink-strong">
+                                    {m.name}
+                                  </div>
+                                  <div className="truncate text-[10px] text-ink-muted">
+                                    {m.role}
+                                  </div>
+                                </div>
+                                <span className="shrink-0 pl-2 text-[10px] text-ink-subtle">
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -295,23 +474,36 @@ export const TeamView: React.FC<TeamViewProps> = ({
 
         <div className="flex-1 overflow-y-auto px-6 py-6">
           <div className="mx-auto max-w-3xl space-y-6">
-            {messages.length === 0 ? (
+            {visibleMessages.length === 0 ? (
               <div className="flex flex-col items-center justify-center pt-20 text-center">
                 <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
-                  <Sparkles className="h-5 w-5" />
+                  {selectedEntry ? (
+                    <UserCheck className="h-5 w-5" />
+                  ) : (
+                    <Users className="h-5 w-5" />
+                  )}
                 </div>
                 <h2 className="text-xl font-semibold tracking-tight text-ink-strong">
-                  {mainEntry ? mainEntry.member.name : organization.name}
+                  {selectedEntry
+                    ? selectedEntry.member.name
+                    : mainEntry
+                      ? mainEntry.member.name
+                      : organization.name}
                 </h2>
                 <p className="mt-1.5 max-w-md text-xs leading-relaxed text-ink-muted">
-                  {mainEntry ? `${mainEntry.member.role} at ${organization.name}. ` : ""}
-                  Running with{" "}
-                  <span className="font-medium text-ink-strong">{activeModel.name}</span>. Click{" "}
-                  <strong>Manage Org</strong> above to manage teams and agents.
+                  {selectedEntry ? (
+                    <>
+                      Direct chat with <strong className="text-ink-strong">{selectedEntry.member.name}</strong> ({selectedEntry.member.role}). Messages sent here command only this agent, and show all agent-to-agent messages involving them.
+                    </>
+                  ) : (
+                    <>
+                      Viewing <strong className="text-ink-strong">All Agents</strong> at {organization.name}. Send a message to start a team round, mention <code className="font-mono text-ink-strong">@Name</code> to command one agent, or pick an agent from the dropdown above.
+                    </>
+                  )}
                 </p>
               </div>
             ) : (
-              messages.map((m) => (
+              visibleMessages.map((m) => (
                 <MessageRow
                   key={m.id}
                   message={{
@@ -320,8 +512,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     content: m.content,
                     thought:
                       m.memberId === "user"
-                        ? undefined
-                        : `${m.memberName} · ${m.memberRole}`,
+                        ? m.targetName
+                          ? `You → ${m.targetName}`
+                          : undefined
+                        : `${m.memberName}${m.targetName ? ` → ${m.targetName}` : ""} · ${m.memberRole}`,
                     created_at: m.created_at,
                   }}
                 />
@@ -349,7 +543,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   void handleRunRound(e);
                 }
               }}
-              placeholder={`Message ${mainEntry ? mainEntry.member.name : organization.name}, @ to mention, / for actions`}
+              placeholder={
+                selectedEntry
+                  ? `Command ${selectedEntry.member.name} (${selectedEntry.member.role}) directly…`
+                  : `Message all agents in ${organization.name}, or @Name to command one…`
+              }
               className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
             />
             <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -364,10 +562,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   <Plus className="h-4 w-4" />
                 </button>
                 <span className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong">
-                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  {activeModel.bundled ? (
+                    <ElectronLogo className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  )}
                   <span>{activeModel.name}</span>
                   {activeModel.bundled && (
-                    <span className="font-normal text-ink-muted">300M</span>
+                    <span className="font-normal text-ink-muted">3.23B · SFT v8</span>
                   )}
                 </span>
               </div>
