@@ -86,7 +86,8 @@ fn browser_open(
         .get_window("main")
         .ok_or_else(|| "Main window not found".to_string())?;
 
-    let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()));
+    let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()))
+        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15");
     let wv = window
         .add_child(
             wv_builder,

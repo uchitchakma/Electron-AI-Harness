@@ -515,12 +515,14 @@ export const RightPanel: React.FC<{
       if (!el) return;
       const r = el.getBoundingClientRect();
       const tbRect = browserToolbarRef.current?.getBoundingClientRect();
-      // Hard floor: NEVER allow the native WKWebView to overlap the URL bar above it
+      // Hard floor: NEVER allow the native WKWebView to overlap the URL bar above it.
+      // On macOS, Tauri's add_child y-origin includes the window titlebar height (outerHeight - innerHeight).
+      const titlebarOffset = Math.max(0, window.outerHeight - window.innerHeight);
       const minTop = tbRect ? Math.ceil(tbRect.bottom) : Math.ceil(r.top);
-      const top = Math.max(minTop, Math.round(r.top));
+      const top = Math.max(minTop, Math.round(r.top)) + titlebarOffset;
       const left = Math.max(0, Math.round(r.left));
       const w = Math.max(100, Math.round(Math.min(r.width, window.innerWidth - left)));
-      const h = Math.max(100, Math.round(window.innerHeight - top));
+      const h = Math.max(100, Math.round(r.height));
       if (w < 50 || h < 50) return;
       void tauriInvoke("browser_set_bounds", {
         x: left,
@@ -532,7 +534,8 @@ export const RightPanel: React.FC<{
     };
     const r = el.getBoundingClientRect();
     const tbRect = browserToolbarRef.current?.getBoundingClientRect();
-    const initTop = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.max(0, Math.round(r.top)));
+    const titlebarOffset = Math.max(0, window.outerHeight - window.innerHeight);
+    const initTop = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.max(0, Math.round(r.top))) + titlebarOffset;
     const initLeft = Math.max(0, Math.round(r.left));
     setNativeError("");
     void tauriInvoke("browser_open", {
@@ -540,7 +543,7 @@ export const RightPanel: React.FC<{
       x: initLeft,
       y: initTop,
       width: Math.max(100, Math.round(Math.min(r.width, window.innerWidth - initLeft))),
-      height: Math.max(100, Math.round(window.innerHeight - initTop)),
+      height: Math.max(100, Math.round(r.height)),
     }).then(() => {
       syncNative();
     });
