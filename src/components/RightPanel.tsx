@@ -823,6 +823,81 @@ export const RightPanel: React.FC<{
               ))}
             </nav>
 
+            {/* Side Questions quick list */}
+            {tabs.some((t) => t.kind === "side") && (
+              <div className="mt-5 text-xs">
+                <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-ink-subtle">
+                  <span>Side Questions</span>
+                  <span className="rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                    {tabs.filter((t) => t.kind === "side").length}
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  {tabs
+                    .filter((t) => t.kind === "side")
+                    .map((t) => {
+                      const first = (t.sideMsgs ?? []).find((m) => m.role === "user");
+                      const label = first ? first.content.slice(0, 30) : t.title;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setActiveTabId(t.id)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] text-ink transition hover:bg-hover hover:text-ink-strong"
+                        >
+                          <MessageSquarePlus className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          <span className="min-w-0 flex-1 truncate">{label}</span>
+                          <span className="shrink-0 text-[10px] text-ink-subtle">Open</span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {/* Background Tasks quick list */}
+            <div className="mt-5 text-xs">
+              <div className="mb-1.5 flex items-center justify-between px-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-subtle">
+                  <span>Background Tasks</span>
+                  <span className="rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                    {bgTasksList.length}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadBgTasks()}
+                  className="rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                  title="Refresh background tasks"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                </button>
+              </div>
+              {bgTasksList.length === 0 ? (
+                <div className="px-2 py-1 text-[11px] text-ink-subtle">No background tasks running.</div>
+              ) : (
+                <div className="space-y-0.5">
+                  {bgTasksList.slice(0, 4).map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => openNewTab("terminal")}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-ink transition hover:bg-hover hover:text-ink-strong"
+                      title={task.command}
+                    >
+                      <Terminal className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                      <span className="min-w-0 flex-1 truncate font-mono">{task.command}</span>
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          task.running ? "bg-emerald-500" : "bg-ink-subtle"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="mt-6 border-t border-line/70 pt-4 text-xs">
               <div className="mb-2 text-[11px] font-medium text-ink-subtle">Runtime</div>
               <div className="space-y-2 rounded-xl border border-line/70 bg-card/60 p-3">
