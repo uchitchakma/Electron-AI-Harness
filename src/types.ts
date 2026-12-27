@@ -49,11 +49,22 @@ export interface MediaAttachment {
   filename?: string;
 }
 
+export interface MessageFileAttachment {
+  id: string;
+  name: string;
+  kind: "sheet" | "doc" | "pdf" | "video" | "audio" | "code" | "markdown" | "folder" | "file";
+  sizeLabel: string;
+  path?: string;
+  textContent?: string;
+  dataUrl?: string;
+}
+
 export interface Message {
   id: string;
   role: Role;
   content: string;
   images?: string[]; // data URLs (screenshots pasted/attached by user)
+  files?: MessageFileAttachment[]; // structured attached files/folders rendered as clickable chips
   media?: MediaAttachment[]; // generated or returned images/videos/audio
   thought?: string;
   tool_calls?: ToolCall[];

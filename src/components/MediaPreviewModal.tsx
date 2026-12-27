@@ -2,10 +2,11 @@ import React, { useEffect } from "react";
 import { Download, ExternalLink, X } from "lucide-react";
 
 export interface PreviewMediaItem {
-  kind: "image" | "video" | "audio";
+  kind: "image" | "video" | "audio" | "pdf" | "text";
   url: string;
   label?: string;
   filename?: string;
+  textContent?: string;
 }
 
 export function triggerMediaDownload(url: string, filename: string) {
@@ -98,6 +99,16 @@ export const MediaPreviewModal: React.FC<{
           <div className="rounded-2xl border border-white/15 bg-black/70 p-6 shadow-2xl">
             <audio src={item.url} controls autoPlay className="w-80 max-w-[80vw]" />
           </div>
+        ) : item.kind === "pdf" ? (
+          <iframe
+            src={item.url}
+            title={item.label || item.filename || "PDF preview"}
+            className="h-[78vh] w-[min(88vw,920px)] rounded-xl border border-white/15 bg-white shadow-2xl"
+          />
+        ) : item.kind === "text" ? (
+          <pre className="max-h-[78vh] w-[min(88vw,920px)] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-white/15 bg-[#121212] p-5 font-mono text-xs leading-relaxed text-neutral-100 shadow-2xl">
+            {item.textContent || ""}
+          </pre>
         ) : (
           <img
             src={item.url}

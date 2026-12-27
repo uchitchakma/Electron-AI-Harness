@@ -126,16 +126,27 @@ export async function sendTurn(params: {
             !(m.role === "assistant" && m.content.trim().startsWith("Error:"))
         )
         .map((m) => {
+          const fileContext =
+            m.role === "user" && m.files && m.files.length > 0
+              ? m.files
+                  .map((f) => {
+                    if (f.kind === "folder") return `[Attached folder: ${f.name}${f.path ? ` (${f.path})` : ""}]`;
+                    if (f.textContent) return `File: ${f.name}${f.path ? ` (${f.path})` : ""}\n\`\`\`\n${f.textContent}\n\`\`\``;
+                    return `[Attached ${f.kind}: ${f.name} (${f.sizeLabel})${f.path ? ` — path: ${f.path}` : ""}]`;
+                  })
+                  .join("\n\n")
+              : "";
+          const fullText = [m.content, fileContext].filter(Boolean).join("\n\n");
           if (m.role === "user" && m.images && m.images.length > 0) {
             return {
               role: "user",
               content: [
-                ...(m.content ? [{ type: "text", text: m.content }] : []),
+                ...(fullText ? [{ type: "text", text: fullText }] : []),
                 ...m.images.map((url) => ({ type: "image_url", image_url: { url } })),
               ],
             };
           }
-          return { role: m.role, content: m.content };
+          return { role: m.role, content: fullText };
         }),
     ];
 

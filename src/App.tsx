@@ -781,20 +781,14 @@ export default function App() {
     const rawText = (preset ?? input).trim();
     const images = preset !== undefined ? (presetImages ?? []) : [...attachedImages];
     const filesSnap = preset !== undefined ? [] : [...attachedFiles];
-    const fileBlocks = filesSnap.map((f) => {
-      if (f.kind === "folder") return `[Attached folder: ${f.name}${f.path ? ` (${f.path})` : ""}]`;
-      if (f.textContent) return `File: ${f.name}${f.path ? ` (${f.path})` : ""}\n\`\`\`\n${f.textContent}\n\`\`\``;
-      return `[Attached ${f.kind}: ${f.name} (${f.sizeLabel})${f.path ? ` — path: ${f.path}` : ""}]`;
-    });
-    const text = [rawText, ...fileBlocks].filter(Boolean).join("\n\n");
-    if (!text && images.length === 0) return;
+    if (!rawText && images.length === 0 && filesSnap.length === 0) return;
 
     // Antigravity-style queueing: if a turn is already running, queue it cleanly
     if (busy) {
       userStoppedRef.current = false;
       setQueuedMessages((prev) => [
         ...prev,
-        { id: uid(), text, images: images.length > 0 ? images : undefined },
+        { id: uid(), text: rawText, images: images.length > 0 ? images : undefined },
       ]);
       if (preset === undefined) {
         setInput("");
@@ -810,8 +804,9 @@ export default function App() {
     const userMsg: Message = {
       id: uid(),
       role: "user",
-      content: text || "(screenshot attached)",
+      content: rawText,
       images: images.length > 0 ? images : undefined,
+      files: filesSnap.length > 0 ? filesSnap : undefined,
       created_at: new Date().toISOString(),
     };
 
@@ -822,7 +817,7 @@ export default function App() {
       convId = uid();
       const newConv: Conversation = {
         id: convId,
-        title: text.slice(0, 40),
+        title: (rawText || filesSnap[0]?.name || "Attachment").slice(0, 40),
         project: projectLabel,
         projectPath: workspacePath,
         messages: [userMsg],
@@ -2480,6 +2475,10 @@ export default function App() {
                                 setComposerPreview({ kind: "video", url: f.dataUrl, label: f.name, filename: f.name });
                               } else if (f.kind === "audio" && f.dataUrl) {
                                 setComposerPreview({ kind: "audio", url: f.dataUrl, label: f.name, filename: f.name });
+                              } else if (f.kind === "pdf" && f.dataUrl) {
+                                setComposerPreview({ kind: "pdf", url: f.dataUrl, label: f.name, filename: f.name });
+                              } else if (f.textContent) {
+                                setComposerPreview({ kind: "text", url: f.dataUrl || "", label: f.name, filename: f.name, textContent: f.textContent });
                               }
                             }}
                             className="flex min-w-0 flex-1 items-center gap-2 text-left"

@@ -9,10 +9,15 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Film,
+  Folder,
   FolderSearch,
   GitBranch,
   Globe,
   KeyRound,
+  Music,
   Search,
   Terminal,
   ThumbsDown,
@@ -469,6 +474,55 @@ export const MessageRow: React.FC<{
   if (message.role === "user") {
     return (
       <div className="flex flex-col items-end gap-1.5">
+        {message.files && message.files.length > 0 && (
+          <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
+            {message.files.map((f) => {
+              const iconEl =
+                f.kind === "sheet" ? <FileSpreadsheet className="h-4 w-4 text-emerald-500" /> :
+                f.kind === "pdf" ? <FileText className="h-4 w-4 text-red-500" /> :
+                f.kind === "doc" ? <FileText className="h-4 w-4 text-blue-500" /> :
+                f.kind === "video" ? <Film className="h-4 w-4 text-purple-500" /> :
+                f.kind === "audio" ? <Music className="h-4 w-4 text-amber-500" /> :
+                f.kind === "code" ? <FileCode2 className="h-4 w-4 text-sky-500" /> :
+                f.kind === "folder" ? <Folder className="h-4 w-4 text-accent" /> :
+                <FileText className="h-4 w-4 text-ink-muted" />;
+              const canPreview =
+                (f.kind === "video" && Boolean(f.dataUrl)) ||
+                (f.kind === "audio" && Boolean(f.dataUrl)) ||
+                (f.kind === "pdf" && Boolean(f.dataUrl)) ||
+                Boolean(f.textContent);
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    if (f.kind === "video" && f.dataUrl) {
+                      setPreviewItem({ kind: "video", url: f.dataUrl, label: f.name, filename: f.name });
+                    } else if (f.kind === "audio" && f.dataUrl) {
+                      setPreviewItem({ kind: "audio", url: f.dataUrl, label: f.name, filename: f.name });
+                    } else if (f.kind === "pdf" && f.dataUrl) {
+                      setPreviewItem({ kind: "pdf", url: f.dataUrl, label: f.name, filename: f.name });
+                    } else if (f.textContent) {
+                      setPreviewItem({ kind: "text", url: f.dataUrl || "", label: f.name, filename: f.name, textContent: f.textContent });
+                    }
+                  }}
+                  className={`flex max-w-[240px] items-center gap-2 rounded-xl border border-line bg-card/95 px-3 py-2 text-left text-xs shadow-sm transition ${
+                    canPreview ? "cursor-pointer hover:border-accent" : "cursor-default"
+                  }`}
+                  title={canPreview ? `Click to preview ${f.name}` : f.path || f.name}
+                >
+                  <span className="shrink-0">{iconEl}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink-strong">{f.name}</span>
+                    <span className="block truncate text-[10px] text-ink-subtle">
+                      {f.kind === "folder" ? (f.path || "Folder") : f.sizeLabel}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         {message.images && message.images.length > 0 && (
           <div className="flex max-w-[78%] flex-wrap justify-end gap-2">
             {message.images.map((src, i) => (
