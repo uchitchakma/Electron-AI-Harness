@@ -722,13 +722,33 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
   },
 ];
 
+export interface AutomationRun {
+  id: string;
+  at: number; // unix ms
+  status: "running" | "ok" | "error";
+  summary?: string;
+  convId?: string;
+}
+
 export interface AutomationItem {
   id: string;
   name: string;
-  schedule: string;
+  schedule: string; // human-readable summary
   prompt: string;
   enabled: boolean;
   lastRun: string;
+  // Real scheduler fields
+  frequency?: "daily" | "weekly" | "interval";
+  dailyTimes?: string[]; // 24h "HH:MM" list, e.g. ["09:00", "13:00", "17:00", "21:00"]
+  weeklyDay?: number; // 0=Sun..6=Sat
+  weeklyTime?: string; // "HH:MM"
+  intervalMinutes?: number;
+  modelId?: string;
+  runMode?: "new_chat" | "same_chat";
+  lastRunAt?: number;
+  lastRunConvId?: string;
+  lastTriggeredSlot?: string;
+  runs?: AutomationRun[];
 }
 
 export interface TeamMember {

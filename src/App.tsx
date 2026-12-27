@@ -65,7 +65,7 @@ import { relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
-import { AutomationsView } from "./components/AutomationsView";
+import { AutomationsView, getDueSlotKey } from "./components/AutomationsView";
 import { RightPanel, type LiveBrowserState } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
@@ -718,6 +718,141 @@ export default function App() {
       }
     }
   }, [conversations]);
+
+  // Keep latest refs for the real background automation scheduler
+  const automationsRef = useRef(automations);
+  automationsRef.current = automations;
+  const modelsRef = useRef(models);
+  modelsRef.current = models;
+  const activeModelRef = useRef(activeModel);
+  activeModelRef.current = activeModel;
+  const workspaceRef = useRef(workspacePath);
+  workspaceRef.current = workspacePath;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const executeAutomation = async (item: AutomationItem, slotKey?: string, openInChat = false) => {
+    const runId = uid();
+    const now = Date.now();
+    const convId =
+      item.runMode === "same_chat" && item.lastRunConvId ? item.lastRunConvId : uid();
+    const targetModel =
+      modelsRef.current.find((m) => m.id === item.modelId && m.enabled !== false) ??
+      activeModelRef.current;
+
+    const userMsg: Message = {
+      id: uid(),
+      role: "user",
+      content: item.prompt,
+      created_at: new Date(now).toISOString(),
+    };
+
+    // Mark running immediately
+    setAutomations((prev) =>
+      prev.map((a) =>
+        a.id === item.id
+          ? {
+              ...a,
+              lastRun: "Running…",
+              lastRunAt: now,
+              lastTriggeredSlot: slotKey ?? a.lastTriggeredSlot,
+              lastRunConvId: convId,
+              runs: [
+                { id: runId, at: now, status: "running" as const, summary: "Running…", convId },
+                ...(a.runs ?? []).slice(0, 49),
+              ],
+            }
+          : a
+      )
+    );
+
+    setConversations((prev) => {
+      const exists = prev.find((c) => c.id === convId);
+      if (exists) {
+        return prev.map((c) =>
+          c.id === convId
+            ? { ...c, messages: [...c.messages, userMsg], updated_at: new Date().toISOString() }
+            : c
+        );
+      }
+      return [
+        {
+          id: convId,
+          title: `[Auto] ${item.name}`.slice(0, 42),
+          project: projectLabel,
+          projectPath: workspaceRef.current,
+          messages: [userMsg],
+          updated_at: new Date().toISOString(),
+        },
+        ...prev,
+      ];
+    });
+
+    if (openInChat) {
+      setActiveConvId(convId);
+      setView("chat");
+    }
+
+    try {
+      const reply = await sendTurn({
+        model: targetModel,
+        workspacePath: workspaceRef.current,
+        history: [userMsg],
+        mode: modeRef.current,
+      });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? { ...c, messages: [...c.messages, reply], updated_at: new Date().toISOString() }
+            : c
+        )
+      );
+      const summary = reply.content.replace(/\s+/g, " ").trim().slice(0, 90) || "Completed";
+      setAutomations((prev) =>
+        prev.map((a) =>
+          a.id === item.id
+            ? {
+                ...a,
+                lastRun: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+                runs: (a.runs ?? []).map((r) =>
+                  r.id === runId ? { ...r, status: "ok" as const, summary } : r
+                ),
+              }
+            : a
+        )
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAutomations((prev) =>
+        prev.map((a) =>
+          a.id === item.id
+            ? {
+                ...a,
+                lastRun: "Error",
+                runs: (a.runs ?? []).map((r) =>
+                  r.id === runId ? { ...r, status: "error" as const, summary: msg.slice(0, 90) } : r
+                ),
+              }
+            : a
+        )
+      );
+    }
+  };
+
+  // Real background scheduler: checks every 15s for due daily/weekly/interval automations
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = new Date();
+      for (const item of automationsRef.current) {
+        const slot = getDueSlotKey(item, now);
+        if (slot) {
+          void executeAutomation(item, slot, false);
+        }
+      }
+    }, 15_000);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     try {
@@ -2268,36 +2403,46 @@ export default function App() {
         ) : view === "automations" ? (
           <AutomationsView
             automations={automations}
+            models={models}
+            activeModelId={activeModel.id}
             onToggle={(id) =>
               setAutomations((prev) =>
                 prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a))
               )
             }
-            onCreate={({ name, schedule, prompt }) =>
+            onCreate={(draft) =>
               setAutomations((prev) => [
                 {
                   id: uid(),
-                  name,
-                  schedule,
-                  prompt,
+                  ...draft,
                   enabled: true,
                   lastRun: "Never",
+                  runs: [],
                 },
                 ...prev,
               ])
             }
-            onRunNow={(item) => {
+            onUpdate={(id, patch) =>
               setAutomations((prev) =>
-                prev.map((a) =>
-                  a.id === item.id ? { ...a, lastRun: "Just now" } : a
-                )
-              );
-              setActiveConvId(null);
-              void handleSend(item.prompt);
+                prev.map((a) => (a.id === id ? { ...a, ...patch } : a))
+              )
+            }
+            onRunNow={(item) => {
+              void executeAutomation(item, undefined, true);
             }}
             onDelete={(id) =>
               setAutomations((prev) => prev.filter((a) => a.id !== id))
             }
+            onOpenConv={(convId) => {
+              setActiveConvId(convId);
+              setView("chat");
+            }}
+            onSetupInChat={() => {
+              setActiveConvId(null);
+              setInput("Help me set up a new recurring automation: ");
+              setView("chat");
+              inputRef.current?.focus();
+            }}
           />
         ) : (
           <>
