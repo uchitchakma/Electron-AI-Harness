@@ -1,67 +1,11 @@
 import React, { useMemo, useState } from "react";
-import {
-  BookOpen,
-  Bug,
-  Calendar,
-  Check,
-  Cloud,
-  CreditCard,
-  Database,
-  FileText,
-  Film,
-  GitBranch,
-  HardDrive,
-  ListChecks,
-  Mail,
-  MessageSquare,
-  Palette,
-  Plus,
-  Search,
-  Sheet,
-  Wrench,
-} from "lucide-react";
+import { Check, Plus, Search } from "lucide-react";
 import { PLUGIN_CATALOG } from "../types";
+import { PluginLogo } from "./PluginLogo";
 
 interface PluginsViewProps {
   installedIds: string[];
   onToggleInstall: (id: string) => void;
-}
-
-function pluginIcon(id: string) {
-  switch (id) {
-    case "higgsfield":
-      return Film;
-    case "figma":
-      return Palette;
-    case "google-sheets":
-      return Sheet;
-    case "google-drive":
-      return HardDrive;
-    case "gmail":
-      return Mail;
-    case "google-docs":
-      return FileText;
-    case "google-calendar":
-      return Calendar;
-    case "github":
-      return GitBranch;
-    case "supabase":
-      return Database;
-    case "cloudflare":
-      return Cloud;
-    case "sentry":
-      return Bug;
-    case "notion":
-      return BookOpen;
-    case "linear":
-      return ListChecks;
-    case "slack":
-      return MessageSquare;
-    case "stripe":
-      return CreditCard;
-    default:
-      return Wrench;
-  }
 }
 
 export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggleInstall }) => {
@@ -88,7 +32,6 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
   }, [segment, query, installedIds]);
 
   const featured = PLUGIN_CATALOG[0];
-  const FeaturedIcon = pluginIcon(featured.id);
   const featuredInstalled = installedIds.includes(featured.id);
 
   return (
@@ -141,8 +84,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
         {segment === "marketplace" && !query.trim() && (
           <div className="grid grid-cols-1 items-center gap-6 rounded-2xl border border-line bg-card p-6 sm:grid-cols-2">
             <div className="flex h-36 items-center justify-center rounded-xl bg-accent-soft">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-accent/30 bg-card text-accent shadow-sm">
-                <FeaturedIcon className="h-8 w-8" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-line bg-card shadow-sm">
+                <PluginLogo id={featured.id} className="h-9 w-9" />
               </div>
             </div>
             <div>
@@ -195,7 +138,6 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
               <h3 className="mb-3 text-sm font-semibold text-ink-strong">{category}</h3>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {items.map((item) => {
-                  const Icon = pluginIcon(item.id);
                   const installed = installedIds.includes(item.id);
                   return (
                     <div
@@ -204,7 +146,7 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
                     >
                       <div className="flex min-w-0 items-start gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-canvas text-ink-strong">
-                          <Icon className="h-4 w-4" />
+                          <PluginLogo id={item.id} className="h-5 w-5" />
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
