@@ -115,6 +115,7 @@ export async function sendTurn(params: {
               "7. When answering with user screenshots or browser_screenshot output, locate the exact UI code and fix it cleanly.",
               "8. Creating Automations: Electron AI Harness has a real built-in Automations scheduler (supporting multiple times per day, multiple days per week, or interval). Whenever the user asks you to create/schedule an automation in the app, output one JSON tag per automation on its own line: <automation_create>{\"name\":\"...\",\"frequency\":\"daily\",\"dailyTimes\":[\"09:00\",\"21:00\"],\"prompt\":\"...\",\"enabled\":true}</automation_create> (for weekly use \"frequency\":\"weekly\",\"weeklyDays\":[1,3,5],\"weeklyTime\":\"HH:MM\" where 0=Sun..6=Sat; for interval use \"frequency\":\"interval\",\"intervalMinutes\":60; optional \"runMode\":\"new_chat\"|\"same_chat\"). The harness automatically creates it in the Automations page and confirms it.",
               "9. Missing Path or Permission Boundary: If the user attaches or mentions a folder/file whose path is incomplete (e.g. \"/my-folder\" without a home/root path) OR a tool returns \"Path escapes allowed directories\" / permission denied, STOP IMMEDIATELY. NEVER fall back to editing or creating files in the current workspace / Electron AI Harness repo. Politely tell the user that this is not a full accessible path, ask them to paste the full path (e.g. \"/Users/.../folder\"), and wait for their reply.",
+              "10. Diagrams & Background Processes: You can render flowcharts, sequence diagrams, ER diagrams, and state diagrams directly in chat using fenced ```mermaid code blocks. Use start_background for long-running servers (like dev servers), and check/stop them with task_status / kill_task. The user can view and pause background processes from the collapsible Background dropdown above the composer.",
             ].join("\n")
           : "You are a helpful, concise AI assistant inside Electron AI Harness.")
           + skillsBlock
@@ -166,8 +167,10 @@ export async function sendTurn(params: {
 
     const toolSteps: ToolResult[] = [];
     const mediaAttachments: MediaAttachment[] = [];
+    let lastToolSig = "";
+    let repeatToolCount = 0;
 
-    for (let step = 0; step < 30; step++) {
+    for (let step = 0; step < 100; step++) {
       compactApiMessages();
       let res: Response | null = null;
       const wantStream = Boolean(onToken);
@@ -337,6 +340,27 @@ export async function sendTurn(params: {
         content: messageContent || null,
         tool_calls: toolCalls,
       });
+
+      // Loop guard: stop if the model repeats the exact same tool call(s) 3 rounds in a row
+      const sig = JSON.stringify(
+        toolCalls.map((tc) => [tc.function?.name, tc.function?.arguments])
+      );
+      if (sig === lastToolSig) {
+        repeatToolCount += 1;
+      } else {
+        lastToolSig = sig;
+        repeatToolCount = 1;
+      }
+      if (repeatToolCount >= 3) {
+        return {
+          id: uid(),
+          role: "assistant",
+          media: mediaAttachments.length > 0 ? mediaAttachments : undefined,
+          tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
+          content: "Paused to prevent a loop (repeated the same tool call 3 times). [[CONTINUE_TURN]]",
+          created_at: new Date().toISOString(),
+        };
+      }
 
       for (const tc of toolCalls) {
         const callId = tc.id || uid();
@@ -519,7 +543,7 @@ export async function sendTurn(params: {
       role: "assistant",
       media: mediaAttachments.length > 0 ? mediaAttachments : undefined,
       tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
-      content: "Reached maximum agent steps (30).",
+      content: "Paused after 100 agent steps to protect your tokens. [[CONTINUE_TURN]]",
       created_at: new Date().toISOString(),
     };
   }

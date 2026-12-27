@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -196,12 +196,75 @@ function parseSegments(content: string): Segment[] {
   return segments;
 }
 
+function MermaidBlock({ code }: { code: string }) {
+  const [svg, setSvg] = useState<string>("");
+  const [err, setErr] = useState<string>("");
+  const [showSource, setShowSource] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const mermaid = (await import("mermaid")).default;
+        mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict" });
+        const id = `mmd_${Math.random().toString(36).slice(2, 9)}`;
+        const { svg: rendered } = await mermaid.render(id, code.trim());
+        if (!cancelled) {
+          setSvg(rendered);
+          setErr("");
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setErr(e instanceof Error ? e.message : "Could not render diagram");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [code]);
+
+  return (
+    <div className="my-2 overflow-hidden rounded-xl border border-line bg-card/85 shadow-sm">
+      <div className="flex items-center justify-between border-b border-line/70 px-3 py-1.5 text-[11px] text-ink-muted">
+        <span className="font-medium">Diagram (Mermaid)</span>
+        <button
+          type="button"
+          onClick={() => setShowSource((v) => !v)}
+          className="rounded px-2 py-0.5 text-[10px] hover:bg-hover hover:text-ink-strong"
+        >
+          {showSource ? "Diagram" : "Source"}
+        </button>
+      </div>
+      {showSource || err ? (
+        <div className="p-3">
+          {err && <div className="mb-2 text-[10px] text-amber-500">Diagram syntax note: {err}</div>}
+          <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-ink-strong">
+            {code}
+          </pre>
+        </div>
+      ) : svg ? (
+        <div
+          className="flex justify-center overflow-x-auto bg-white p-4"
+          // Rendered by mermaid with securityLevel: "strict"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      ) : (
+        <div className="p-4 text-center text-[11px] text-ink-muted">Rendering diagram…</div>
+      )}
+    </div>
+  );
+}
+
 function SimpleMarkdown({ content }: { content: string }) {
   const segments = parseSegments(content);
   return (
     <div className="space-y-2.5 text-[14px] leading-relaxed text-ink-strong">
       {segments.map((seg, sIdx) => {
         if (seg.kind === "code") {
+          if (seg.language.toLowerCase() === "mermaid") {
+            return <MermaidBlock key={sIdx} code={seg.code} />;
+          }
           return <CodeBlock key={sIdx} language={seg.language} code={seg.code} />;
         }
         const lines = seg.text.split("\n");
@@ -462,10 +525,12 @@ export const MessageRow: React.FC<{
   message: Message;
   showStepsVerbose?: boolean;
   onOpenVault?: () => void;
+  onContinue?: () => void;
 }> = ({
   message,
   showStepsVerbose = false,
   onOpenVault,
+  onContinue,
 }) => {
   const [thoughtOpen, setThoughtOpen] = useState(showStepsVerbose);
   const [copied, setCopied] = useState(false);
@@ -625,9 +690,11 @@ export const MessageRow: React.FC<{
 
       {message.content && (() => {
         const hasVaultAction = message.content.includes("[[OPEN_VAULT]]");
-        const cleanContent = hasVaultAction
-          ? message.content.replace(/\[\[OPEN_VAULT\]\]/g, "").trim()
-          : message.content;
+        const hasContinueAction = message.content.includes("[[CONTINUE_TURN]]");
+        const cleanContent = message.content
+          .replace(/\[\[OPEN_VAULT\]\]/g, "")
+          .replace(/\[\[CONTINUE_TURN\]\]/g, "")
+          .trim();
         return (
           <>
             {cleanContent && (
@@ -635,16 +702,27 @@ export const MessageRow: React.FC<{
                 <SimpleMarkdown content={cleanContent} />
               </div>
             )}
-            {hasVaultAction && onOpenVault && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={onOpenVault}
-                  className="inline-flex items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent shadow-sm transition hover:bg-accent hover:text-accent-fg"
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  <span>Add Credential</span>
-                </button>
+            {(hasVaultAction || hasContinueAction) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {hasVaultAction && onOpenVault && (
+                  <button
+                    type="button"
+                    onClick={onOpenVault}
+                    className="inline-flex items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent shadow-sm transition hover:bg-accent hover:text-accent-fg"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span>Add Credential</span>
+                  </button>
+                )}
+                {hasContinueAction && onContinue && (
+                  <button
+                    type="button"
+                    onClick={onContinue}
+                    className="inline-flex items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent shadow-sm transition hover:bg-accent hover:text-accent-fg"
+                  >
+                    <span>Continue (+100 steps)</span>
+                  </button>
+                )}
               </div>
             )}
           </>

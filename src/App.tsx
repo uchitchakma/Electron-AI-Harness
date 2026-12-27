@@ -82,6 +82,7 @@ import { BUILTIN_SKILLS } from "./skills";
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_ACTIVE_MODEL = "eai_harness_active_model_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
+const STORAGE_ACTIVE_CONV = "eai_harness_active_conv_v1";
 const STORAGE_WORKSPACE = "eai_harness_workspace_v1";
 const STORAGE_SETTINGS = "eai_harness_settings_v2";
 const STORAGE_PLUGINS = "eai_harness_plugins_v1";
@@ -191,7 +192,54 @@ export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     loadJson<Conversation[]>(STORAGE_CONVS, [])
   );
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeConvId, setActiveConvId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_ACTIVE_CONV) || null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (activeConvId) localStorage.setItem(STORAGE_ACTIVE_CONV, activeConvId);
+      else localStorage.removeItem(STORAGE_ACTIVE_CONV);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeConvId]);
+
+  // Live background processes (poll /api/agent/tasks every 4s) for the collapsible chat bar
+  const [bgProcesses, setBgProcesses] = useState<Array<{ id: string; command: string; running: boolean; startedAt: number }>>([]);
+  const [bgDrawerOpen, setBgDrawerOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const poll = () => {
+      void fetch("/api/agent/tasks")
+        .then((r) => r.json())
+        .then((d) => {
+          if (alive && d?.ok && Array.isArray(d.tasks)) setBgProcesses(d.tasks);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 4000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+  const stopBgProcess = async (taskId: string) => {
+    try {
+      await fetch("/api/agent/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "kill_task", args: { id: taskId }, workspacePath }),
+      });
+      setBgProcesses((prev) => prev.map((t) => (t.id === taskId ? { ...t, running: false } : t)));
+    } catch {
+      // ignore
+    }
+  };
   const [workspacePath, setWorkspacePath] = useState<string>(() =>
     loadJson<string>(STORAGE_WORKSPACE, ".")
   );
@@ -1074,8 +1122,12 @@ export default function App() {
         )
         .slice(0, 6)
         .map((c) => `- ${c.title}`);
+      const runningBg = bgProcesses.filter((t) => t.running);
       const projectContextBlock = [
         activeProj?.description ? `About "${activeProj.name}": ${activeProj.description}` : "",
+        runningBg.length > 0
+          ? `Active background processes:\n${runningBg.map((t) => `- [${t.id}] ${t.command}`).join("\n")}`
+          : "",
         siblingChats.length > 0
           ? `Other related chats in this project:\n${siblingChats.join("\n")}`
           : "",
@@ -2683,6 +2735,7 @@ export default function App() {
                             message={msg}
                             showStepsVerbose={settings.conversationSteps === "verbose"}
                             onOpenVault={() => setVaultOpen(true)}
+                            onContinue={() => void handleSend("Continue from where you left off.")}
                           />
                         </div>
                       );
@@ -2731,6 +2784,54 @@ export default function App() {
 
             {/* Minimal Floating Composer */}
             <div className="px-6 pb-5 pt-2">
+              {/* Collapsible Background Processes bar (just like Thinking) */}
+              {bgProcesses.some((t) => t.running) && (
+                <div className="mx-auto mb-2 max-w-3xl overflow-hidden rounded-xl border border-line bg-card/85 text-xs shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setBgDrawerOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left transition hover:bg-hover/60"
+                  >
+                    <span className="flex items-center gap-2 font-medium text-ink-strong">
+                      {bgDrawerOpen ? (
+                        <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
+                      )}
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>
+                        Background · {bgProcesses.filter((t) => t.running).length} running
+                      </span>
+                    </span>
+                    <span className="text-[10px] text-ink-subtle">
+                      {bgDrawerOpen ? "Hide" : "Show"}
+                    </span>
+                  </button>
+                  {bgDrawerOpen && (
+                    <div className="divide-y divide-line/60 border-t border-line/60">
+                      {bgProcesses
+                        .filter((t) => t.running)
+                        .map((proc) => (
+                          <div
+                            key={proc.id}
+                            className="flex items-center justify-between gap-2 px-3 py-1.5"
+                          >
+                            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-strong" title={proc.command}>
+                              {proc.command}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void stopBgProcess(proc.id)}
+                              className="shrink-0 rounded-md border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[10px] font-medium text-red-400 hover:bg-red-500/20"
+                            >
+                              Stop
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-card/95 px-4 pb-2.5 pt-3 shadow-sm">
                 {(attachedImages.length > 0 || attachedFiles.length > 0) && (
                   <div className="mb-2 flex flex-wrap gap-2">
