@@ -64,7 +64,7 @@ const STORAGE_PANEL_WIDTH = "eai_harness_right_width_v1";
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 820;
 const DEFAULT_WIDTH = 340;
-const DEFAULT_BROWSER_URL = "https://ucdreams.com/electron-ai/playground/";
+const DEFAULT_BROWSER_URL = "https://www.google.com";
 
 const SKILL_CATEGORIES: SkillCategory[] = ["Design & UX", "Architecture & Code", "Workflow"];
 
@@ -1517,9 +1517,17 @@ export const RightPanel: React.FC<{
                     e.preventDefault();
                     const raw = (activeTab.url ?? "").trim();
                     if (!raw) return;
-                    const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                    const isUrl =
+                      /^https?:\/\//i.test(raw) ||
+                      /^localhost(:\d+)?/i.test(raw) ||
+                      (!/\s/.test(raw) && /\.[a-z]{2,}/i.test(raw));
+                    const normalized = isUrl
+                      ? /^https?:\/\//i.test(raw)
+                        ? raw
+                        : `https://${raw}`
+                      : `https://www.google.com/search?q=${encodeURIComponent(raw)}`;
                     updateTab(activeTab.id, { url: normalized, committedUrl: normalized });
-                    if (activeTab.liveMode) {
+                    if (!isTauriRuntime() && activeTab.liveMode) {
                       void navigateLiveBrowser(normalized);
                     }
                   }}
