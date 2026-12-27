@@ -38,7 +38,7 @@ impl<'a> AgentRunner<'a> {
         mut on_event: F,
     ) -> Result<(), String>
     where
-        F: FnMut(AgentEvent),
+        F: FnMut(AgentEvent) + Send,
     {
         self.run_dyn(history, &mut on_event).await
     }
@@ -46,7 +46,7 @@ impl<'a> AgentRunner<'a> {
     async fn run_dyn(
         &self,
         history: &mut Vec<Message>,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<(), String> {
         let tool_defs = builtin_definitions();
 
@@ -109,7 +109,7 @@ impl<'a> AgentRunner<'a> {
         &self,
         call_id: &str,
         args: &serde_json::Value,
-        on_event: &mut dyn FnMut(AgentEvent),
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> ToolResult {
         if self.depth >= self.max_depth {
             return ToolResult {
