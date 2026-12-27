@@ -171,6 +171,8 @@ export default function App() {
         org.mainAgentId ?? org.teams[0]?.members[0]?.id ?? null;
       return {
         ...org,
+        active: org.active === true,
+        heartbeatMinutes: org.heartbeatMinutes ?? 5,
         mainAgentId: targetMainId,
         teams: org.teams.map((t) => ({
           ...t,
@@ -744,14 +746,30 @@ export default function App() {
                           : "text-ink hover:bg-hover/70 hover:text-ink-strong"
                       }`}
                     >
-                      <Building2 className="h-4 w-4 shrink-0 text-accent" />
+                      {org.avatar ? (
+                        <img
+                          src={org.avatar}
+                          alt={org.name}
+                          className="h-4 w-4 shrink-0 rounded object-cover"
+                        />
+                      ) : (
+                        <Building2 className="h-4 w-4 shrink-0 text-accent" />
+                      )}
                       <span className="flex-1 truncate">{org.name}</span>
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          org.active !== false ? "bg-accent" : "bg-line"
-                        }`}
-                        title={org.active !== false ? "Active (24×7 ON)" : "OFF"}
-                      />
+                      {org.active === true ? (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500"
+                          title="24×7 autonomous mode is ON (using tokens)"
+                        >
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+                          24×7
+                        </span>
+                      ) : (
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-line"
+                          title="24×7 autonomous mode is OFF"
+                        />
+                      )}
                     </button>
                   );
                 })}

@@ -366,6 +366,7 @@ export interface Organization {
   id: string;
   name: string;
   active?: boolean;
+  heartbeatMinutes?: number;
   mainAgentId: string | null;
   teams: TeamGroup[];
   avatar?: string;
@@ -533,7 +534,8 @@ export const DEFAULT_ORGANIZATIONS: Organization[] = [
   {
     id: "org-ucdreams",
     name: "UCDREAMS",
-    active: true,
+    active: false,
+    heartbeatMinutes: 5,
     mainAgentId: "ceo",
     teams: DEFAULT_TEAM_GROUPS,
   },

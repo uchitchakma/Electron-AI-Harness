@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Camera,
   ArrowLeft,
@@ -82,6 +82,15 @@ export const TeamView: React.FC<TeamViewProps> = ({
   );
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [confirm24x7Open, setConfirm24x7Open] = useState(false);
+  const [cyclesRun, setCyclesRun] = useState(0);
+  const [lastCycleAt, setLastCycleAt] = useState<string | null>(null);
+  const [nextRunSec, setNextRunSec] = useState<number>(
+    (organization.heartbeatMinutes ?? 5) * 60
+  );
+  const runningRef = useRef(false);
+  const isLive24x7 = organization.active === true;
+  const heartbeatMinutes = organization.heartbeatMinutes ?? 5;
 
   const teams = organization.teams;
   const allAgents = teams.flatMap((t) =>
@@ -218,6 +227,231 @@ export const TeamView: React.FC<TeamViewProps> = ({
           : t
       ),
     }));
+  };
+
+  const orgToolsPrompt = () => {
+    const lines: string[] = [];
+    if (mainPermissions.communicateWithAgents || mainPermissions.distributeWork) {
+      lines.push(
+        '- Message/delegate to another agent: <org_action>{"action":"message_agent","to":"AgentName","message":"task or question"}</org_action>'
+      );
+    }
+    if (mainPermissions.addTeams) {
+      lines.push(
+        '- Create a new team: <org_action>{"action":"add_team","name":"TeamName"}</org_action>'
+      );
+    }
+    if (mainPermissions.addAgents) {
+      lines.push(
+        '- Add a new agent: <org_action>{"action":"add_agent","team":"TeamName","name":"Name","role":"Role","goal":"Instructions"}</org_action>'
+      );
+    }
+    if (mainPermissions.deleteTeamsOrAgents) {
+      lines.push(
+        '- Delete a non-main agent: <org_action>{"action":"delete_agent","name":"AgentName"}</org_action>'
+      );
+      lines.push(
+        '- Delete a non-main team: <org_action>{"action":"delete_team","name":"TeamName"}</org_action>'
+      );
+    }
+    if (lines.length === 0) return "";
+    return `Available org actions (emit at most 2 per turn):\n${lines.join("\n")}`;
+  };
+
+  const executeOrgActions = async (rawText: string, sender: TeamMember) => {
+    const re = /<org_action>\s*(\{[\s\S]*?\})\s*<\/org_action>/gi;
+    let match: RegExpExecArray | null;
+    const actions: Array<Record<string, unknown>> = [];
+    while ((match = re.exec(rawText)) !== null && actions.length < 3) {
+      try {
+        const parsed = JSON.parse(match[1]);
+        if (parsed && typeof parsed.action === "string") actions.push(parsed);
+      } catch {
+        // ignore malformed action json
+      }
+    }
+    for (const act of actions) {
+      const kind = String(act.action);
+      if (kind === "message_agent") {
+        if (!mainPermissions.communicateWithAgents && !mainPermissions.distributeWork) continue;
+        const toName = String(act.to ?? "").trim();
+        const msg = String(act.message ?? "").trim();
+        if (!toName || !msg) continue;
+        const target = allAgents.find(
+          (a) => a.member.name.toLowerCase() === toName.toLowerCase()
+        );
+        if (!target || target.member.id === sender.id) continue;
+        onAddMessage({
+          id: uid(),
+          memberId: sender.id,
+          memberName: sender.name,
+          memberRole: sender.role,
+          targetMemberId: target.member.id,
+          targetName: target.member.name,
+          content: msg,
+          created_at: new Date().toISOString(),
+        });
+        const targetModel = resolveAgentModel(target.member);
+        const reply = await sendTurn({
+          model: targetModel,
+          workspacePath,
+          history: [
+            {
+              id: uid(),
+              role: "user",
+              content: [
+                `You are ${target.member.name} (${target.member.role}) on the ${target.team.name} team at ${organization.name}.`,
+                `Instructions: ${target.member.goal}`,
+                `${sender.name} (${sender.role}) says: ${msg}`,
+                "Reply concisely in 1-2 sentences with your update or deliverable.",
+              ].join("\n\n"),
+              created_at: new Date().toISOString(),
+            },
+          ],
+          mode,
+        });
+        onAddMessage({
+          id: uid(),
+          memberId: target.member.id,
+          memberName: target.member.name,
+          memberRole: `${target.team.name} · ${target.member.role} · ${targetModel.name}`,
+          targetMemberId: sender.id,
+          targetName: sender.name,
+          content: reply.content.trim() || "(no update)",
+          created_at: new Date().toISOString(),
+        });
+      } else if (kind === "add_team" && mainPermissions.addTeams) {
+        const name = String(act.name ?? "").trim();
+        if (!name) continue;
+        const newTeam: TeamGroup = {
+          id: uid(),
+          name,
+          preset: "custom",
+          members: [],
+          connectedTeams: teams[0] ? [teams[0].id] : [],
+        };
+        onUpdateOrg((org) => ({ ...org, teams: [...org.teams, newTeam] }));
+      } else if (kind === "add_agent" && mainPermissions.addAgents) {
+        const name = String(act.name ?? "").trim();
+        const role = String(act.role ?? "Specialist").trim();
+        if (!name) continue;
+        const teamName = String(act.team ?? "").trim().toLowerCase();
+        const targetTeam =
+          teams.find((t) => t.name.toLowerCase() === teamName) ?? teams[0];
+        if (!targetTeam) continue;
+        const newAgent: TeamMember = {
+          id: uid(),
+          name,
+          role,
+          goal: String(act.goal ?? `Act as ${role} for ${organization.name}.`).trim(),
+          enabled: true,
+          connectedTo: [],
+        };
+        onUpdateOrg((org) => ({
+          ...org,
+          teams: org.teams.map((t) =>
+            t.id === targetTeam.id ? { ...t, members: [...t.members, newAgent] } : t
+          ),
+        }));
+      } else if (kind === "delete_agent" && mainPermissions.deleteTeamsOrAgents) {
+        const name = String(act.name ?? "").trim().toLowerCase();
+        const found = allAgents.find((a) => a.member.name.toLowerCase() === name);
+        if (!found || isLockedAgent(found.member)) continue;
+        handleDeleteAgent(found.team.id, found.member.id);
+      } else if (kind === "delete_team" && mainPermissions.deleteTeamsOrAgents) {
+        const name = String(act.name ?? "").trim().toLowerCase();
+        const found = teams.find((t) => t.name.toLowerCase() === name);
+        if (!found || found.members.some(isLockedAgent)) continue;
+        handleDeleteTeam(found.id);
+      }
+    }
+  };
+
+  const runAutonomousCycle = async () => {
+    if (!mainEntry || runningRef.current) return;
+    runningRef.current = true;
+    setRunning(true);
+    try {
+      const roster = allAgents
+        .map((a) => `- ${a.member.name} (${a.member.role}, ${a.team.name})`)
+        .join("\n");
+      const recent = messages
+        .slice(-6)
+        .map((m) => `${m.memberName}${m.targetName ? ` → ${m.targetName}` : ""}: ${m.content}`)
+        .join("\n");
+      const prompt = [
+        `You are ${mainEntry.member.name}, the ${mainEntry.member.role} running an autonomous 24x7 check-in at ${organization.name}.`,
+        `Your instructions: ${mainEntry.member.goal}`,
+        mainPermPrompt(),
+        orgToolsPrompt(),
+        `Team roster:\n${roster}`,
+        recent ? `Recent activity:\n${recent}` : "No recent messages yet.",
+        "Decide the single most useful check-in or next task right now in 1-2 concise sentences. Emit an <org_action> only if delegating or updating teams/agents.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const model = resolveAgentModel(mainEntry.member);
+      const reply = await sendTurn({
+        model,
+        workspacePath,
+        history: [{ id: uid(), role: "user", content: prompt, created_at: new Date().toISOString() }],
+        mode,
+      });
+      const raw = reply.content.trim();
+      const display = raw.replace(/<org_action>[\s\S]*?<\/org_action>/gi, "").trim() || raw || "(checked in — standing by)";
+      onAddMessage({
+        id: uid(),
+        memberId: mainEntry.member.id,
+        memberName: mainEntry.member.name,
+        memberRole: `24×7 Cycle · ${mainEntry.member.role} · ${model.name}`,
+        targetMemberId: "user",
+        targetName: "You",
+        content: display,
+        created_at: new Date().toISOString(),
+      });
+      await executeOrgActions(raw, mainEntry.member);
+      setCyclesRun((c) => c + 1);
+      setLastCycleAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    } catch (err) {
+      onAddMessage({
+        id: uid(),
+        memberId: mainEntry.member.id,
+        memberName: mainEntry.member.name,
+        memberRole: "24×7 Cycle Error",
+        targetMemberId: "user",
+        targetName: "You",
+        content: err instanceof Error ? err.message : "Autonomous cycle failed.",
+        created_at: new Date().toISOString(),
+      });
+    } finally {
+      runningRef.current = false;
+      setRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isLive24x7) {
+      setNextRunSec(heartbeatMinutes * 60);
+      return;
+    }
+    setNextRunSec(heartbeatMinutes * 60);
+    const tick = window.setInterval(() => {
+      setNextRunSec((prev) => {
+        if (prev <= 1) {
+          void runAutonomousCycle();
+          return heartbeatMinutes * 60;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [isLive24x7, heartbeatMinutes, organization.id]);
+
+  const formatCountdown = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
   };
 
   const handleUpdateAgentName = (teamId: string, memberId: string, name: string) => {
@@ -373,6 +607,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
           `You are ${directTarget.member.name}, the ${directTarget.member.role} on the ${directTarget.team.name} team at ${organization.name}.`,
           `Your instructions: ${directTarget.member.goal}`,
           isLockedAgent(directTarget.member) ? mainPermPrompt() : "",
+          isLockedAgent(directTarget.member) ? orgToolsPrompt() : "",
           "The user is commanding you directly. Respond clearly and concisely with your answer or next action.",
           recentForAgent.join("\n"),
         ]
@@ -384,7 +619,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
         ];
         const targetModel = resolveAgentModel(directTarget.member);
         const reply = await sendTurn({ model: targetModel, workspacePath, history, mode });
-        const clean = reply.content.trim() || "(no update)";
+        const raw = reply.content.trim();
+        const clean =
+          raw.replace(/<org_action>[\s\S]*?<\/org_action>/gi, "").trim() || raw || "(no update)";
         onAddMessage({
           id: uid(),
           memberId: directTarget.member.id,
@@ -395,6 +632,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
           content: clean,
           created_at: new Date().toISOString(),
         });
+        if (isLockedAgent(directTarget.member)) {
+          await executeOrgActions(raw, directTarget.member);
+        }
       } finally {
         setRunning(false);
       }
@@ -463,6 +703,49 @@ export const TeamView: React.FC<TeamViewProps> = ({
       setRunning(false);
     }
   };
+
+  const confirm24x7Modal = confirm24x7Open ? (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+      onClick={() => setConfirm24x7Open(false)}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl border border-line bg-card p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h4 className="text-base font-semibold text-ink-strong">
+          Turn ON 24×7 Autonomous Mode?
+        </h4>
+        <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+          <strong className="text-ink-strong">{mainEntry?.member.name ?? "Electron"}</strong> will
+          automatically wake up every <strong className="text-ink-strong">{heartbeatMinutes} minutes</strong>{" "}
+          using <strong className="text-ink-strong">{resolveAgentModel(mainEntry?.member).name}</strong>,
+          coordinate with agents, and execute enabled org actions.{" "}
+          <strong className="text-amber-500">This will continuously consume tokens.</strong>
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirm24x7Open(false)}
+            className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+          >
+            Keep OFF
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateOrg((org) => ({ ...org, active: true }));
+              setNextRunSec(heartbeatMinutes * 60);
+              setConfirm24x7Open(false);
+            }}
+            className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-black shadow-sm transition hover:bg-amber-400"
+          >
+            Enable 24×7
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   /* -------------------- NORMAL ORG CHAT -------------------- */
   if (subView === "chat") {
@@ -556,6 +839,33 @@ export const TeamView: React.FC<TeamViewProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                isLive24x7
+                  ? onUpdateOrg((org) => ({ ...org, active: false }))
+                  : setConfirm24x7Open(true)
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                isLive24x7
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-500 hover:bg-amber-500/25"
+                  : "border-line bg-card text-ink-muted hover:text-ink-strong"
+              }`}
+              title={
+                isLive24x7
+                  ? `24×7 autonomous mode is ON (next cycle in ${formatCountdown(nextRunSec)}). Click to pause.`
+                  : "24×7 autonomous mode is OFF. Click to enable."
+              }
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isLive24x7 ? "animate-pulse bg-amber-500" : "bg-ink-subtle"
+                }`}
+              />
+              <span>
+                {isLive24x7 ? `24×7 ON · ${formatCountdown(nextRunSec)}` : "24×7 OFF"}
+              </span>
+            </button>
             {messages.length > 0 && (
               <button
                 type="button"
@@ -818,6 +1128,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
             </div>
           </div>
         </form>
+        {confirm24x7Modal}
       </div>
     );
   }
@@ -881,27 +1192,59 @@ export const TeamView: React.FC<TeamViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 role="switch"
-                aria-checked={organization.active !== false}
+                aria-checked={isLive24x7}
                 onClick={() =>
-                  onUpdateOrg((org) => ({ ...org, active: org.active === false }))
+                  isLive24x7
+                    ? onUpdateOrg((org) => ({ ...org, active: false }))
+                    : setConfirm24x7Open(true)
                 }
                 className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                  organization.active !== false
-                    ? "border-accent/40 bg-accent-soft text-accent"
+                  isLive24x7
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-500"
                     : "border-line bg-canvas text-ink-muted"
                 }`}
-                title="Toggle 24×7 organization status"
+                title="Toggle 24×7 autonomous mode (off by default to prevent unintended token usage)"
               >
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    organization.active !== false ? "bg-accent" : "bg-ink-subtle"
+                    isLive24x7 ? "animate-pulse bg-amber-500" : "bg-ink-subtle"
                   }`}
                 />
-                <span>{organization.active !== false ? "24×7 ON" : "OFF"}</span>
+                <span>{isLive24x7 ? "24×7 ON" : "24×7 OFF"}</span>
+              </button>
+
+              <select
+                value={heartbeatMinutes}
+                onChange={(e) =>
+                  onUpdateOrg((org) => ({
+                    ...org,
+                    heartbeatMinutes: Number(e.target.value),
+                  }))
+                }
+                aria-label="24x7 heartbeat interval"
+                className="rounded-xl border border-line bg-canvas px-2.5 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+              >
+                {[1, 5, 15, 30, 60].map((min) => (
+                  <option key={min} value={min}>
+                    Every {min}m
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => {
+                  setSubView("chat");
+                  void runAutonomousCycle();
+                }}
+                className="rounded-xl border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent disabled:opacity-45"
+              >
+                {running ? "Running…" : "Run Now"}
               </button>
 
               {allAgents.length > 0 && (
@@ -1110,6 +1453,22 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
         </div>
       )}
+
+      {isLive24x7 && (
+        <div className="mx-auto mb-0 w-full max-w-4xl px-0 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-ink-strong">
+            <span>
+              <strong className="text-amber-500">24×7 Active</strong> — calling{" "}
+              <strong>{resolveAgentModel(mainEntry?.member).name}</strong> every{" "}
+              <strong>{heartbeatMinutes}m</strong> (next in{" "}
+              <span className="font-mono">{formatCountdown(nextRunSec)}</span> · {cyclesRun} cycles run
+              {lastCycleAt ? ` · last ${lastCycleAt}` : ""}). This uses API tokens / local compute.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {confirm24x7Modal}
 
       {/* -------------------- MANAGE TEAM POPUP MODAL -------------------- */}
       {modalTeam && (
