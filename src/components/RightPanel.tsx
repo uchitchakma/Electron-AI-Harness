@@ -120,6 +120,103 @@ export const RightPanel: React.FC<{
   const [liveBusy, setLiveBusy] = useState(false);
   const lastLiveTsRef = useRef<number>(0);
 
+  // Real Review (git status + diff) state
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewStatus, setReviewStatus] = useState<string>("");
+  const [reviewDiff, setReviewDiff] = useState<string>("");
+  const [reviewError, setReviewError] = useState<string>("");
+
+  // Real Open File browser state
+  const [fileDir, setFileDir] = useState<string>(".");
+  const [fileEntries, setFileEntries] = useState<Array<{ name: string; isDir: boolean; raw: string }>>([]);
+  const [fileLoading, setFileLoading] = useState(false);
+  const [fileError, setFileError] = useState<string>("");
+  const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [previewContent, setPreviewContent] = useState<string>("");
+
+  const callPanelTool = async (name: string, args: Record<string, unknown>) => {
+    const res = await fetch("/api/agent/tool", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, args, workspacePath }),
+    });
+    return (await res.json()) as { is_error?: boolean; output?: string };
+  };
+
+  const loadReview = async () => {
+    setReviewLoading(true);
+    setReviewError("");
+    try {
+      const [st, df] = await Promise.all([
+        callPanelTool("git_status", {}),
+        callPanelTool("git_diff", {}),
+      ]);
+      if (st.is_error && df.is_error) {
+        setReviewError(st.output || df.output || "Not a git repository or git unavailable.");
+        setReviewStatus("");
+        setReviewDiff("");
+      } else {
+        setReviewStatus(st.output || "");
+        setReviewDiff(df.output || "");
+      }
+    } catch (e) {
+      setReviewError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReviewLoading(false);
+    }
+  };
+
+  const loadDirectory = async (dir: string) => {
+    setFileLoading(true);
+    setFileError("");
+    setPreviewPath(null);
+    setFileDir(dir);
+    try {
+      const res = await callPanelTool("list_dir", { path: dir });
+      if (res.is_error) {
+        setFileError(res.output || "Could not list directory.");
+        setFileEntries([]);
+      } else {
+        const lines = (res.output || "")
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .filter((l) => !l.startsWith("Directory:") && !l.startsWith("(empty"));
+        const parsed = lines.map((line) => {
+          const clean = line.replace(/^\[dir\]\s*/i, "").replace(/^d\s+/i, "");
+          const isDir = /^\[dir\]/i.test(line) || line.endsWith("/");
+          const name = clean.replace(/\/$/, "").trim();
+          return { name, isDir, raw: line };
+        });
+        parsed.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+        setFileEntries(parsed);
+      }
+    } catch (e) {
+      setFileError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFileLoading(false);
+    }
+  };
+
+  const openFilePreview = async (name: string) => {
+    const full = fileDir === "." ? name : `${fileDir}/${name}`;
+    setFileLoading(true);
+    setFileError("");
+    try {
+      const res = await callPanelTool("read_file", { path: full });
+      if (res.is_error) {
+        setFileError(res.output || "Could not read file.");
+      } else {
+        setPreviewPath(full);
+        setPreviewContent(res.output || "");
+      }
+    } catch (e) {
+      setFileError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setFileLoading(false);
+    }
+  };
+
   // Auto-open or focus a Browser tab whenever the AI agent drives Playwright
   useEffect(() => {
     if (!liveBrowser || liveBrowser.updatedAt === lastLiveTsRef.current) return;
@@ -268,6 +365,8 @@ export const RightPanel: React.FC<{
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(newTab.id);
+    if (kind === "review") void loadReview();
+    if (kind === "file") void loadDirectory(".");
   };
 
   const closeTab = (id: string, e: React.MouseEvent) => {
@@ -608,20 +707,148 @@ export const RightPanel: React.FC<{
         ) : (
           <div className="flex flex-1 flex-col overflow-hidden">
             {activeTab.kind === "review" && (
-              <div className="p-4 text-xs text-ink-muted">
-                No pending file diffs yet. Edits made via{" "}
-                <code className="font-mono text-ink-strong">edit_file</code> or{" "}
-                <code className="font-mono text-ink-strong">write_file</code> appear here for review.
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-2 text-[11px]">
+                  <span className="font-medium text-ink-strong">Git Review</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadReview()}
+                    disabled={reviewLoading}
+                    className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-[10px] text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${reviewLoading ? "animate-spin" : ""}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+                <div className="flex-1 space-y-3 overflow-y-auto p-3 text-[11px]">
+                  {reviewError ? (
+                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-red-400">
+                      {reviewError}
+                    </div>
+                  ) : reviewLoading ? (
+                    <div className="text-ink-muted">Loading git status &amp; diff…</div>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          Status
+                        </div>
+                        <pre className="whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-card/70 p-2.5 font-mono text-[10px] text-ink">
+                          {reviewStatus.trim() || "Working tree clean — no changes yet."}
+                        </pre>
+                      </div>
+                      {reviewDiff.trim() && (
+                        <div>
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                            Diff
+                          </div>
+                          <div className="overflow-x-auto rounded-lg border border-line/70 bg-card/70 p-2 font-mono text-[10px] leading-relaxed">
+                            {reviewDiff.split("\n").map((line, i) => {
+                              const cls = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")
+                                ? "font-semibold text-ink-strong"
+                                : line.startsWith("@@")
+                                  ? "text-accent"
+                                  : line.startsWith("+")
+                                    ? "bg-emerald-500/10 text-emerald-400"
+                                    : line.startsWith("-")
+                                      ? "bg-red-500/10 text-red-400"
+                                      : "text-ink-muted";
+                              return (
+                                <div key={i} className={`whitespace-pre ${cls}`}>
+                                  {line || " "}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             )}
 
             {activeTab.kind === "file" && (
-              <div className="p-4 text-xs text-ink-muted">
-                Workspace root:{" "}
-                <div className="mt-1 truncate font-mono text-ink-strong">{workspacePath}</div>
-                <p className="mt-3">
-                  Run inside the Tauri desktop shell to browse and preview local files directly.
-                </p>
+              <div className="flex flex-1 flex-col overflow-hidden">
+                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-2 text-[11px]">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {previewPath ? (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPath(null)}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
+                      >
+                        ← Files
+                      </button>
+                    ) : fileDir !== "." ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parent = fileDir.includes("/")
+                            ? fileDir.slice(0, fileDir.lastIndexOf("/"))
+                            : ".";
+                          void loadDirectory(parent || ".");
+                        }}
+                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
+                      >
+                        ↑ Up
+                      </button>
+                    ) : null}
+                    <span className="truncate font-mono text-[10px] text-ink-strong" title={previewPath || fileDir}>
+                      {previewPath || fileDir}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => (previewPath ? void openFilePreview(previewPath.split("/").pop() || previewPath) : void loadDirectory(fileDir))}
+                    disabled={fileLoading}
+                    className="shrink-0 rounded-md border border-line bg-card p-1 text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-50"
+                    title="Refresh"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-auto p-2">
+                  {fileError ? (
+                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-400">
+                      {fileError}
+                    </div>
+                  ) : fileLoading ? (
+                    <div className="p-2 text-[11px] text-ink-muted">Loading…</div>
+                  ) : previewPath ? (
+                    <pre className="whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-card/70 p-2.5 font-mono text-[10px] leading-relaxed text-ink">
+                      {previewContent}
+                    </pre>
+                  ) : fileEntries.length === 0 ? (
+                    <div className="p-2 text-[11px] text-ink-muted">Empty directory.</div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {fileEntries.map((entry) => (
+                        <button
+                          key={entry.raw}
+                          type="button"
+                          onClick={() => {
+                            if (entry.isDir) {
+                              const next = fileDir === "." ? entry.name : `${fileDir}/${entry.name}`;
+                              void loadDirectory(next);
+                            } else {
+                              void openFilePreview(entry.name);
+                            }
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-ink-strong transition hover:bg-hover"
+                        >
+                          {entry.isDir ? (
+                            <ChevronRight className="h-3 w-3 shrink-0 text-accent" />
+                          ) : (
+                            <FileCode2 className="h-3 w-3 shrink-0 text-ink-muted" />
+                          )}
+                          <span className="truncate font-mono">{entry.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
