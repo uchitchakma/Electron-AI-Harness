@@ -659,7 +659,6 @@ export default function App() {
 
   const activeProjects = projects.filter((p) => !p.deleted);
   const pinnedProjects = activeProjects.filter((p) => p.pinned);
-  const unpinnedProjects = activeProjects.filter((p) => !p.pinned);
   const deletedProjects = projects.filter((p) => p.deleted);
   const archivedConvs = conversations.filter((c) => c.archived && !c.deleted);
   const deletedConvs = conversations.filter((c) => c.deleted);
@@ -1026,7 +1025,7 @@ export default function App() {
               </div>
               {openSections.projects && (
               <div className="space-y-0.5">
-                {unpinnedProjects.map((proj) => {
+                {activeProjects.map((proj) => {
                   const isPublic =
                     proj.id === "public" || proj.name.toLowerCase() === "public";
                   const knownPaths = new Set(activeProjects.map((p) => p.path));
