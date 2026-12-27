@@ -38,6 +38,8 @@ type TabKind = Exclude<RightTab, "home">;
 export interface LiveBrowserState {
   url: string;
   title?: string;
+  width?: number;
+  height?: number;
   screenshot?: string;
   action?: string;
   updatedAt: number;
@@ -382,6 +384,8 @@ export const RightPanel: React.FC<{
         onLiveBrowserUpdate({
           url: data.url || "",
           title: data.title || "",
+          width: data.width,
+          height: data.height,
           screenshot: data.screenshot,
           action,
           updatedAt: Date.now(),
@@ -429,6 +433,8 @@ export const RightPanel: React.FC<{
         onLiveBrowserUpdate({
           url: data.url || "",
           title: data.title || "",
+          width: data.width,
+          height: data.height,
           screenshot: data.screenshot,
           action,
           updatedAt: Date.now(),
@@ -1583,10 +1589,10 @@ export const RightPanel: React.FC<{
                           if (!img) return;
                           const rect = img.getBoundingClientRect();
                           if (rect.width <= 0 || rect.height <= 0) return;
-                          const scaleX = img.naturalWidth / rect.width;
-                          const scaleY = img.naturalHeight / rect.height;
-                          const x = Math.round((e.clientX - rect.left) * scaleX);
-                          const y = Math.round((e.clientY - rect.top) * scaleY);
+                          const vpW = liveBrowser.width || rect.width;
+                          const vpH = liveBrowser.height || rect.height;
+                          const x = Math.round((e.clientX - rect.left) * (vpW / rect.width));
+                          const y = Math.round((e.clientY - rect.top) * (vpH / rect.height));
                           (e.currentTarget.parentElement as HTMLElement | null)?.focus();
                           void runLiveBrowserAction("click", { x, y });
                         }}

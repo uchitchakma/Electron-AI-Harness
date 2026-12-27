@@ -20,7 +20,7 @@ const bgTasks = new Map<string, BgTask>();
 let bgCounter = 1;
 
 // Lazy persistent Playwright browser session (reuses installed Google Chrome).
-let pwBrowser: { isConnected: () => boolean; newPage: () => Promise<any>; close: () => Promise<void> } | null = null;
+let pwBrowser: { isConnected: () => boolean; newContext: (opts?: any) => Promise<any>; close: () => Promise<void> } | null = null;
 let pwPage: any = null;
 
 async function getBrowserPage(): Promise<any> {
@@ -41,8 +41,8 @@ async function getBrowserPage(): Promise<any> {
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
     });
   }
-  pwPage = await pwBrowser.newPage();
-  await pwPage.setViewportSize({ width: 1280, height: 800 });
+  const ctx = await pwBrowser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  pwPage = await ctx.newPage();
   return pwPage;
 }
 
@@ -832,7 +832,7 @@ function localAgentPlugin(): Plugin {
               await pwPage.waitForTimeout(250);
             }
             const [buf, title] = await Promise.all([
-              pwPage.screenshot({ type: "jpeg", quality: 72 }),
+              pwPage.screenshot({ type: "png" }),
               pwPage.title().catch(() => ""),
             ]);
             const vp = pwPage.viewportSize?.() || { width: 1280, height: 800 };
@@ -843,7 +843,7 @@ function localAgentPlugin(): Plugin {
                 title: title || "",
                 width: vp.width,
                 height: vp.height,
-                screenshot: `data:image/jpeg;base64,${(buf as Buffer).toString("base64")}`,
+                screenshot: `data:image/png;base64,${(buf as Buffer).toString("base64")}`,
               })
             );
           } catch (err) {
@@ -860,17 +860,20 @@ function localAgentPlugin(): Plugin {
           return;
         }
         Promise.all([
-          pwPage.screenshot({ type: "jpeg", quality: 68 }),
+          pwPage.screenshot({ type: "png" }),
           pwPage.title().catch(() => ""),
         ])
           .then(([buf, title]) => {
+            const vp = pwPage.viewportSize?.() || { width: 1280, height: 800 };
             res.end(
               JSON.stringify({
                 ok: true,
                 active: true,
                 url: pwPage.url(),
                 title: title || "",
-                screenshot: `data:image/jpeg;base64,${(buf as Buffer).toString("base64")}`,
+                width: vp.width,
+                height: vp.height,
+                screenshot: `data:image/png;base64,${(buf as Buffer).toString("base64")}`,
               })
             );
           })
