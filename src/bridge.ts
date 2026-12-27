@@ -53,6 +53,7 @@ export function relativeTime(iso: string): string {
 export async function sendTurn(params: {
   model: ModelProfile;
   workspacePath: string;
+  projectContext?: string;
   history: Message[];
   mode: AgentMode;
   onToken?: (partial: string) => void;
@@ -60,7 +61,7 @@ export async function sendTurn(params: {
   onStatus?: (status: string) => void;
   signal?: AbortSignal;
 }): Promise<Message> {
-  const { model, workspacePath, history, mode, onToken, onToolStep, onStatus, signal } = params;
+  const { model, workspacePath, projectContext, history, mode, onToken, onToolStep, onStatus, signal } = params;
 
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
@@ -113,7 +114,10 @@ export async function sendTurn(params: {
               "6. Be concise, accurate, and cite real tool output — never fabricate paths, sizes, or results.",
               "7. When answering with user screenshots or browser_screenshot output, locate the exact UI code and fix it cleanly.",
             ].join("\n")
-          : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock + (includeTools ? buildVaultSummaryForPrompt() : ""),
+          : "You are a helpful, concise AI assistant inside Electron AI Harness.")
+          + skillsBlock
+          + (projectContext?.trim() ? `\n\nProject Context:\n${projectContext.trim()}` : "")
+          + (includeTools ? buildVaultSummaryForPrompt(workspacePath) : ""),
       },
       ...history
         .filter(

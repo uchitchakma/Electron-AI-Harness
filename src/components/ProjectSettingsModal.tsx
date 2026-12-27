@@ -25,6 +25,7 @@ export interface EditableProject {
   id: string;
   name: string;
   path: string;
+  description?: string;
   folders?: string[];
   permissions?: ProjectPermissionSettings;
 }
@@ -38,12 +39,14 @@ export const ProjectSettingsModal: React.FC<{
   onSave: (patch: {
     name: string;
     path: string;
+    description: string;
     folders: string[];
     permissions: ProjectPermissionSettings;
   }) => void;
 }> = ({ project, installedPluginsCount, onClose, onSave }) => {
   const isPublic = project.id === "public";
   const [name, setName] = useState(project.name);
+  const [description, setDescription] = useState(project.description ?? "");
   const [editingName, setEditingName] = useState(false);
   const [folders, setFolders] = useState<string[]>(() =>
     project.folders && project.folders.length > 0 ? project.folders : [project.path]
@@ -106,6 +109,7 @@ export const ProjectSettingsModal: React.FC<{
     onSave({
       name: isPublic ? project.name : name.trim() || project.name,
       path: cleanFolders[0],
+      description: description.trim(),
       folders: cleanFolders,
       permissions: perms,
     });
@@ -175,6 +179,18 @@ export const ProjectSettingsModal: React.FC<{
 
         {/* Body */}
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          {/* Project Context */}
+          <section className="space-y-2">
+            <h4 className="text-xs font-semibold text-ink-strong">Project Context (About this project)</h4>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe what this project is about, tech stack, servers, conventions, or goals. Every chat inside this project receives this context automatically."
+              className="w-full resize-none rounded-xl border border-line bg-card/70 px-3.5 py-2.5 text-xs leading-relaxed text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+            />
+          </section>
+
           {/* Folders */}
           <section className="space-y-2">
             <h4 className="text-xs font-semibold text-ink-strong">Folders</h4>

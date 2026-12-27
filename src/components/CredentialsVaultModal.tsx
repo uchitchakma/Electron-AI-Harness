@@ -11,6 +11,8 @@ export interface VaultCredential {
   username?: string;
   secret: string;
   notes?: string;
+  /** Which project owns this credential; undefined or "global" means shared across all projects. */
+  projectPath?: string;
   updatedAt: string;
 }
 
@@ -35,28 +37,53 @@ export function saveVaultCredentials(items: VaultCredential[]): void {
   }
 }
 
-export function buildVaultSummaryForPrompt(): string {
-  const items = loadVaultCredentials();
+export function getVaultForProject(projectPath?: string): VaultCredential[] {
+  const all = loadVaultCredentials();
+  if (!projectPath) return all;
+  return all.filter(
+    (c) => !c.projectPath || c.projectPath === "global" || c.projectPath === projectPath
+  );
+}
+
+export function buildVaultSummaryForPrompt(projectPath?: string): string {
+  const items = getVaultForProject(projectPath);
+  const scopeLabel =
+    !projectPath || projectPath === "public" || projectPath === "."
+      ? "this project"
+      : `project "${projectPath}"`;
   if (items.length === 0) {
-    return `\n\nCredentials Vault: Electron AI Harness includes a built-in local Credentials Vault (top-bar Key icon or + Add Context → Credentials Vault) where the user can safely store SSH hosts/key paths, FTP logins, WordPress App Passwords, API keys, and passwords. No credentials are saved yet — when you need one, tell the user to add it in the Credentials Vault (never ask them to paste raw secrets into chat).`;
+    return `\n\nCredentials Vault: Electron AI Harness includes a built-in project-scoped Credentials Vault (top-bar Key icon or + Add Context → Credentials Vault) where the user can safely store SSH hosts/key paths, FTP logins, WordPress App Passwords, API keys, and passwords. No credentials are saved yet for ${scopeLabel} — when you need one, tell the user to add it in the Credentials Vault (never ask them to paste raw secrets into chat).`;
   }
   const lines = items.map(
     (c) =>
-      `- ${c.label} (type: ${c.kind}${c.host ? `, host: ${c.host}` : ""}${
+      `- ${c.label} (type: ${c.kind}, scope: ${
+        !c.projectPath || c.projectPath === "global" ? "all projects" : c.projectPath
+      }${c.host ? `, host: ${c.host}` : ""}${
         c.username ? `, user: ${c.username}` : ""
       })`
   );
-  return `\n\nCredentials Vault (built into Electron AI Harness — top-bar Key icon or + Add Context → Credentials Vault). Saved entries (never echo raw secrets back to the user):\n${lines.join("\n")}`;
+  return `\n\nCredentials Vault for ${scopeLabel} (built into Electron AI Harness — top-bar Key icon or + Add Context → Credentials Vault). Saved entries (never echo raw secrets back to the user):\n${lines.join("\n")}`;
 }
 
 export const CredentialsVaultModal: React.FC<{
   open: boolean;
+  projectPath?: string;
+  projectLabel?: string;
   initialLabel?: string;
   initialKind?: CredentialKind;
   onClose: () => void;
   onInsertReference?: (cred: VaultCredential) => void;
-}> = ({ open, initialLabel = "", initialKind = "ssh", onClose, onInsertReference }) => {
+}> = ({
+  open,
+  projectPath = "public",
+  projectLabel = "Public",
+  initialLabel = "",
+  initialKind = "ssh",
+  onClose,
+  onInsertReference,
+}) => {
   const [items, setItems] = useState<VaultCredential[]>(() => loadVaultCredentials());
+  const [scopeFilter, setScopeFilter] = useState<"project" | "all">("project");
   const [adding, setAdding] = useState<boolean>(Boolean(initialLabel));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [label, setLabel] = useState(initialLabel);
@@ -65,6 +92,7 @@ export const CredentialsVaultModal: React.FC<{
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
   const [notes, setNotes] = useState("");
+  const [credScope, setCredScope] = useState<"project" | "global">("project");
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -84,6 +112,7 @@ export const CredentialsVaultModal: React.FC<{
     setUsername("");
     setSecret("");
     setNotes("");
+    setCredScope("project");
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -97,6 +126,7 @@ export const CredentialsVaultModal: React.FC<{
       username: username.trim() || undefined,
       secret: secret.trim(),
       notes: notes.trim() || undefined,
+      projectPath: credScope === "global" ? "global" : projectPath,
       updatedAt: new Date().toISOString(),
     };
     const next = editingId
@@ -114,8 +144,16 @@ export const CredentialsVaultModal: React.FC<{
     setUsername(c.username ?? "");
     setSecret(c.secret);
     setNotes(c.notes ?? "");
+    setCredScope(!c.projectPath || c.projectPath === "global" ? "global" : "project");
     setAdding(true);
   };
+
+  const visibleItems =
+    scopeFilter === "all"
+      ? items
+      : items.filter(
+          (c) => !c.projectPath || c.projectPath === "global" || c.projectPath === projectPath
+        );
 
   const handleDelete = (id: string) => {
     persist(items.filter((x) => x.id !== id));
@@ -149,7 +187,7 @@ export const CredentialsVaultModal: React.FC<{
             <div>
               <h3 className="text-sm font-semibold text-ink-strong">Credentials Vault</h3>
               <p className="text-[11px] text-ink-muted">
-                Saved locally on your device — masked by default. Reference in chat anytime.
+                Connected to <strong className="text-ink-strong">{projectLabel}</strong> · masked by default, stored locally.
               </p>
             </div>
           </div>
@@ -256,16 +294,31 @@ export const CredentialsVaultModal: React.FC<{
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-ink-strong">
-                  Notes (optional)
-                </label>
-                <input
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g. Web root /home/user/public_html"
-                  className="w-full rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
-                />
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink-strong">
+                    Scope
+                  </label>
+                  <select
+                    value={credScope}
+                    onChange={(e) => setCredScope(e.target.value as "project" | "global")}
+                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  >
+                    <option value="project">This Project ({projectLabel})</option>
+                    <option value="global">All Projects (Shared)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink-strong">
+                    Notes (optional)
+                  </label>
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="e.g. Web root /home/user/public_html"
+                    className="w-full rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-1">
@@ -304,7 +357,33 @@ export const CredentialsVaultModal: React.FC<{
             </div>
           ) : (
             <div className="space-y-2.5">
-              {items.map((c) => {
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setScopeFilter("project")}
+                    className={`rounded-md px-2.5 py-1 transition ${
+                      scopeFilter === "project"
+                        ? "bg-card font-medium text-ink-strong shadow-sm"
+                        : "text-ink-muted hover:text-ink-strong"
+                    }`}
+                  >
+                    {projectLabel} + Shared
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScopeFilter("all")}
+                    className={`rounded-md px-2.5 py-1 transition ${
+                      scopeFilter === "all"
+                        ? "bg-card font-medium text-ink-strong shadow-sm"
+                        : "text-ink-muted hover:text-ink-strong"
+                    }`}
+                  >
+                    All ({items.length})
+                  </button>
+                </div>
+              </div>
+              {visibleItems.map((c) => {
                 const isShown = Boolean(revealed[c.id]);
                 return (
                   <div

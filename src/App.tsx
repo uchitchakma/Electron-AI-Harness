@@ -90,6 +90,7 @@ interface ProjectItem {
   id: string;
   name: string;
   path: string;
+  description?: string;
   folders?: string[];
   permissions?: ProjectPermissionSettings;
   pinned?: boolean;
@@ -759,9 +760,30 @@ export default function App() {
       );
     };
     try {
+      const activeProj = projects.find((p) => p.path === workspacePath);
+      const siblingChats = conversations
+        .filter(
+          (c) =>
+            !c.deleted &&
+            !c.archived &&
+            c.id !== convId &&
+            (c.projectPath ?? "public") === (workspacePath || "public")
+        )
+        .slice(0, 6)
+        .map((c) => `- ${c.title}`);
+      const projectContextBlock = [
+        activeProj?.description ? `About "${activeProj.name}": ${activeProj.description}` : "",
+        siblingChats.length > 0
+          ? `Other related chats in this project:\n${siblingChats.join("\n")}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
       const reply = await sendTurn({
         model: activeModel,
         workspacePath,
+        projectContext: projectContextBlock || undefined,
         history: nextHistory,
         mode,
         signal: controller.signal,
@@ -3642,6 +3664,8 @@ export default function App() {
 
       <CredentialsVaultModal
         open={vaultOpen}
+        projectPath={workspacePath || "public"}
+        projectLabel={projects.find((p) => p.path === workspacePath)?.name ?? projectLabel}
         onClose={() => setVaultOpen(false)}
         onInsertReference={(cred) => {
           setInput((prev) =>
