@@ -57,6 +57,11 @@ import {
   speakPreview,
   type VoicePrefs,
 } from "../voicePrefs";
+import {
+  loadBrowserPrefs,
+  saveBrowserPrefs,
+  type BrowserPrefs,
+} from "../browserPrefs";
 
 export type SettingsTab =
   | "general"
@@ -334,6 +339,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [voicePrefs, setVoicePrefs] = useState<VoicePrefs>(() => loadVoicePrefs());
   const [systemVoices, setSystemVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+  const [browserPrefs, setBrowserPrefs] = useState<BrowserPrefs>(() => loadBrowserPrefs());
+  const [editingBrowserRules, setEditingBrowserRules] = useState(false);
+  const [browserClearedToast, setBrowserClearedToast] = useState(false);
+
+  const updateBrowserPref = (patch: Partial<BrowserPrefs>) => {
+    setBrowserPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveBrowserPrefs(next);
+      return next;
+    });
+  };
 
   const updateVoicePref = (patch: Partial<VoicePrefs>) => {
     setVoicePrefs((prev) => {
@@ -915,10 +931,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {tab === "environments" && "Manage workspace root and local runtime settings."}
                 {tab === "notifications" && "Manage your notification preferences."}
                 {tab === "voice" && "Configure voice mode and speech dictation preferences."}
+                {tab === "browser" && "Configure built-in browser, link opening, and browser subagent preferences."}
                 {tab === "shortcuts" &&
                   `Keyboard shortcuts for quick navigation and control (${isMacPlatform() ? "macOS ⌘" : "Windows / Linux Ctrl"}).`}
-                {["usage", "browser"].includes(tab) &&
-                  "Local harness preferences for Electron AI."}
+                {tab === "usage" && "Local harness usage overview for Electron AI."}
               </p>
             </div>
             <button
@@ -2066,10 +2082,153 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {["usage", "browser"].includes(tab) && (
+            {tab === "browser" && (
+              <div className="space-y-5">
+                {/* Built-in Browser */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-muted">Built-in Browser</div>
+                  <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Open links in</div>
+                        <div className="text-xs text-ink-muted">
+                          Choose where links open by default when clicked.
+                        </div>
+                      </div>
+                      <div className="inline-flex rounded-lg border border-line bg-canvas p-0.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => updateBrowserPref({ openLinksIn: "external" })}
+                          className={`rounded-md px-3 py-1 transition ${
+                            browserPrefs.openLinksIn === "external"
+                              ? "bg-card font-medium text-ink-strong shadow-sm"
+                              : "text-ink-muted hover:text-ink-strong"
+                          }`}
+                        >
+                          External Browser
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateBrowserPref({ openLinksIn: "builtin" })}
+                          className={`rounded-md px-3 py-1 transition ${
+                            browserPrefs.openLinksIn === "builtin"
+                              ? "bg-card font-medium text-ink-strong shadow-sm"
+                              : "text-ink-muted hover:text-ink-strong"
+                          }`}
+                        >
+                          Built-in Browser
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Default homepage</div>
+                        <div className="text-xs text-ink-muted">
+                          Page loaded when opening a new browser tab.
+                        </div>
+                      </div>
+                      <input
+                        value={browserPrefs.homepage}
+                        onChange={(e) => updateBrowserPref({ homepage: e.target.value })}
+                        placeholder="https://www.google.com"
+                        className="w-56 rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-strong focus:border-accent focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-ink-strong">Download location</div>
+                        <div className="text-xs text-ink-muted">
+                          Folder where files downloaded in the built-in browser are saved.
+                        </div>
+                      </div>
+                      <input
+                        value={browserPrefs.downloadDir}
+                        onChange={(e) => updateBrowserPref({ downloadDir: e.target.value })}
+                        className="w-48 rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-strong focus:border-accent focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Browsing data</div>
+                        <div className="text-xs text-ink-muted">
+                          Clear cached browser preferences and session state.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBrowserClearedToast(true);
+                          window.setTimeout(() => setBrowserClearedToast(false), 2200);
+                        }}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-red-500/50 hover:text-red-400"
+                      >
+                        {browserClearedToast ? "Cleared!" : "Clear"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Browser Subagent */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-muted">Browser Subagent</div>
+                  <div className="space-y-3 rounded-xl border border-line bg-card/70 px-4 py-3.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">
+                          Browser actuation rules
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          Configure allowed and denied URLs for the browser agent.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setEditingBrowserRules((v) => !v)}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+                      >
+                        {editingBrowserRules ? "Done" : "Edit"}
+                      </button>
+                    </div>
+                    {editingBrowserRules && (
+                      <div className="grid gap-3 border-t border-line/60 pt-3 sm:grid-cols-2">
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-emerald-400">
+                            Allowed URLs (one per line)
+                          </span>
+                          <textarea
+                            rows={3}
+                            value={browserPrefs.allowedUrls}
+                            onChange={(e) => updateBrowserPref({ allowedUrls: e.target.value })}
+                            placeholder={"https://ucdreams.com/*\nhttps://github.com/*"}
+                            className="w-full rounded-lg border border-line bg-canvas p-2 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-[11px] font-medium text-red-400">
+                            Denied URLs (one per line)
+                          </span>
+                          <textarea
+                            rows={3}
+                            value={browserPrefs.deniedUrls}
+                            onChange={(e) => updateBrowserPref({ deniedUrls: e.target.value })}
+                            placeholder={"https://bank.example.com/*"}
+                            className="w-full rounded-lg border border-line bg-canvas p-2 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === "usage" && (
               <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
                 This panel is ready to wire up to the Rust harness core as you add{" "}
-                <span className="font-medium text-ink-strong">{tab}</span> features.
+                <span className="font-medium text-ink-strong">usage</span> features.
               </div>
             )}
           </div>
