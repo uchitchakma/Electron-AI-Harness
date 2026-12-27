@@ -416,57 +416,6 @@ export default function App() {
     loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
   );
   const [view, setView] = useState<MainView>("chat");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (settingsOpen) return;
-      const list = loadShortcuts();
-      const hit = (id: string) => {
-        const s = list.find((x) => x.id === id);
-        return s?.combo ? matchesShortcut(e, s.combo) : false;
-      };
-      if (hit("global_search")) {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-      } else if (hit("find_in_chat") && view === "chat" && activeConvId) {
-        e.preventDefault();
-        setInChatSearchOpen(true);
-      } else if (hit("new_conversation")) {
-        e.preventDefault();
-        handleNewChat();
-      } else if (hit("open_automations")) {
-        e.preventDefault();
-        setView("automations");
-      } else if (hit("open_settings")) {
-        e.preventDefault();
-        setSettingsTab("general");
-        setSettingsOpen(true);
-      } else if (hit("open_shortcuts")) {
-        e.preventDefault();
-        setSettingsTab("shortcuts");
-        setSettingsOpen(true);
-      } else if (hit("focus_input")) {
-        e.preventDefault();
-        setView("chat");
-        inputRef.current?.focus();
-      } else if (hit("toggle_sidebar")) {
-        e.preventDefault();
-        setSidebarOpen((v) => !v);
-      } else if (hit("toggle_right_panel")) {
-        e.preventDefault();
-        setInspectorOpen((v) => !v);
-      } else if (hit("toggle_voice")) {
-        e.preventDefault();
-        if (voice.listening) voice.stop();
-        else voice.start();
-      } else if (hit("cancel_generation") && busy) {
-        e.preventDefault();
-        handleStop();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, activeConvId, settingsOpen, busy, voice.listening]);
   const [mode, setMode] = useState<AgentMode>("turbo");
   const [input, setInput] = useState("");
   const inputBeforeVoiceRef = useRef<string | null>(null);
@@ -683,6 +632,59 @@ export default function App() {
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (settingsOpen) return;
+      const list = loadShortcuts();
+      const hit = (id: string) => {
+        const s = list.find((x) => x.id === id);
+        return s?.combo ? matchesShortcut(e, s.combo) : false;
+      };
+      if (hit("global_search")) {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if (hit("find_in_chat") && view === "chat" && activeConvId) {
+        e.preventDefault();
+        setInChatSearchOpen(true);
+      } else if (hit("new_conversation")) {
+        e.preventDefault();
+        handleNewChat();
+      } else if (hit("open_automations")) {
+        e.preventDefault();
+        setView("automations");
+      } else if (hit("open_settings")) {
+        e.preventDefault();
+        setSettingsTab("general");
+        setSettingsOpen(true);
+      } else if (hit("open_shortcuts")) {
+        e.preventDefault();
+        setSettingsTab("shortcuts");
+        setSettingsOpen(true);
+      } else if (hit("focus_input")) {
+        e.preventDefault();
+        setView("chat");
+        inputRef.current?.focus();
+      } else if (hit("toggle_sidebar")) {
+        e.preventDefault();
+        setSidebarOpen((v) => !v);
+      } else if (hit("toggle_right_panel")) {
+        e.preventDefault();
+        setInspectorOpen((v) => !v);
+      } else if (hit("toggle_voice")) {
+        e.preventDefault();
+        if (voice.listening) voice.stop();
+        else voice.start();
+      } else if (hit("cancel_generation") && busy) {
+        e.preventDefault();
+        userStoppedRef.current = true;
+        abortRef.current?.abort();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, activeConvId, settingsOpen, busy, voice.listening]);
   const [onboardingOpen, setOnboardingOpen] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_ONBOARDING) !== "1";
