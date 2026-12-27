@@ -62,6 +62,12 @@ import {
   saveBrowserPrefs,
   type BrowserPrefs,
 } from "../browserPrefs";
+import {
+  clearUsageEvents,
+  formatTokens,
+  loadUsageEvents,
+  type UsageEvent,
+} from "../usage";
 
 export type SettingsTab =
   | "general"
@@ -342,6 +348,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [browserPrefs, setBrowserPrefs] = useState<BrowserPrefs>(() => loadBrowserPrefs());
   const [editingBrowserRules, setEditingBrowserRules] = useState(false);
   const [browserClearedToast, setBrowserClearedToast] = useState(false);
+  const [usageEvents, setUsageEvents] = useState<UsageEvent[]>(() => loadUsageEvents());
+  const [usageRange, setUsageRange] = useState<"today" | "7d" | "30d" | "all">("7d");
+  const [usageModelFilter, setUsageModelFilter] = useState<string>("all");
+
+  useEffect(() => {
+    if (tab === "usage") setUsageEvents(loadUsageEvents());
+  }, [tab]);
 
   // Environments state (Remote Control, Network Secrets, Env Vars)
   const [rcEnabled, setRcEnabled] = useState<boolean>(() => {
@@ -974,7 +987,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {tab === "browser" && "Configure built-in browser, link opening, and browser subagent preferences."}
                 {tab === "shortcuts" &&
                   `Keyboard shortcuts for quick navigation and control (${isMacPlatform() ? "macOS ⌘" : "Windows / Linux Ctrl"}).`}
-                {tab === "usage" && "Local harness usage overview for Electron AI."}
+                {tab === "usage" && "Track your token usage, requests, and active models by date."}
               </p>
             </div>
             <button
@@ -2478,12 +2491,213 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {tab === "usage" && (
-              <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
-                This panel is ready to wire up to the Rust harness core as you add{" "}
-                <span className="font-medium text-ink-strong">usage</span> features.
-              </div>
-            )}
+            {tab === "usage" && (() => {
+              const now = Date.now();
+              const pad = (n: number) => String(n).padStart(2, "0");
+              const todayKey = (() => {
+                const d = new Date(now);
+                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+              })();
+              const cutoffMs =
+                usageRange === "7d"
+                  ? now - 7 * 86_400_000
+                  : usageRange === "30d"
+                    ? now - 30 * 86_400_000
+                    : 0;
+
+              const modelOptions = Array.from(
+                new Map(usageEvents.map((e) => [e.modelId, e.modelName])).entries()
+              );
+
+              const filteredEvents = usageEvents.filter((e) => {
+                if (usageRange === "today" && e.date !== todayKey) return false;
+                if ((usageRange === "7d" || usageRange === "30d") && e.ts < cutoffMs) return false;
+                if (usageModelFilter !== "all" && e.modelId !== usageModelFilter) return false;
+                return true;
+              });
+
+              const totalTokens = filteredEvents.reduce((acc, e) => acc + e.totalTokens, 0);
+              const totalIn = filteredEvents.reduce((acc, e) => acc + e.inputTokens, 0);
+              const totalOut = filteredEvents.reduce((acc, e) => acc + e.outputTokens, 0);
+
+              // Group by date (ascending)
+              const byDateMap = new Map<string, number>();
+              for (const e of filteredEvents) {
+                byDateMap.set(e.date, (byDateMap.get(e.date) ?? 0) + e.totalTokens);
+              }
+              const byDate = Array.from(byDateMap.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+              const maxDay = Math.max(1, ...byDate.map((d) => d[1]));
+
+              // Group by model (descending)
+              const byModelMap = new Map<
+                string,
+                { name: string; total: number; input: number; output: number; count: number }
+              >();
+              for (const e of filteredEvents) {
+                const cur = byModelMap.get(e.modelId) ?? {
+                  name: e.modelName,
+                  total: 0,
+                  input: 0,
+                  output: 0,
+                  count: 0,
+                };
+                cur.total += e.totalTokens;
+                cur.input += e.inputTokens;
+                cur.output += e.outputTokens;
+                cur.count += 1;
+                byModelMap.set(e.modelId, cur);
+              }
+              const byModel = Array.from(byModelMap.values()).sort((a, b) => b.total - a.total);
+
+              return (
+                <div className="space-y-5">
+                  {/* Responsive Filters */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex flex-wrap rounded-lg border border-line bg-canvas p-0.5 text-[11px]">
+                      {(
+                        [
+                          ["today", "Today"],
+                          ["7d", "7 Days"],
+                          ["30d", "30 Days"],
+                          ["all", "All"],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setUsageRange(id)}
+                          className={`rounded-md px-2.5 py-1 transition ${
+                            usageRange === id
+                              ? "bg-card font-medium text-ink-strong shadow-sm"
+                              : "text-ink-muted hover:text-ink-strong"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={usageModelFilter}
+                        onChange={(e) => setUsageModelFilter(e.target.value)}
+                        className="max-w-[170px] rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                      >
+                        <option value="all">All models</option>
+                        {modelOptions.map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                      {usageEvents.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearUsageEvents();
+                            setUsageEvents([]);
+                          }}
+                          className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px] text-ink-muted hover:border-red-500/50 hover:text-red-400"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 4 KPI Cards (2x2 on mobile, 4-col on desktop) */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {[
+                      ["Total Tokens", formatTokens(totalTokens)],
+                      ["Input", formatTokens(totalIn)],
+                      ["Output", formatTokens(totalOut)],
+                      ["Requests", String(filteredEvents.length)],
+                    ].map(([label, val]) => (
+                      <div
+                        key={label}
+                        className="rounded-xl border border-line bg-card/70 px-3.5 py-3"
+                      >
+                        <div className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
+                          {label}
+                        </div>
+                        <div className="mt-1 font-mono text-lg font-semibold text-ink-strong">
+                          {val}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {filteredEvents.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-line bg-card/50 px-4 py-10 text-center text-xs text-ink-subtle">
+                      No usage recorded for this filter yet. Send a message to start tracking tokens per day &amp; model.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Daily Bar Chart */}
+                      <div className="space-y-2 rounded-xl border border-line bg-card/70 p-4">
+                        <div className="text-xs font-medium text-ink-muted">Daily Token Usage</div>
+                        <div className="flex h-36 items-end gap-2 overflow-x-auto pb-1 pt-3">
+                          {byDate.map(([date, tok]) => {
+                            const pct = Math.max(6, Math.round((tok / maxDay) * 100));
+                            return (
+                              <div
+                                key={date}
+                                className="flex min-w-[34px] flex-1 flex-col items-center gap-1"
+                                title={`${date}: ${tok.toLocaleString()} tokens`}
+                              >
+                                <span className="font-mono text-[9px] text-ink-subtle">
+                                  {formatTokens(tok)}
+                                </span>
+                                <div className="flex h-20 w-full items-end justify-center">
+                                  <div
+                                    style={{ height: `${pct}%` }}
+                                    className="w-full max-w-[30px] rounded-t-md bg-accent/85 transition-all"
+                                  />
+                                </div>
+                                <span className="font-mono text-[9px] text-ink-muted">
+                                  {date.slice(5)}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* By Model Breakdown */}
+                      <div className="space-y-2">
+                        <div className="px-1 text-xs font-medium text-ink-muted">Usage by Model</div>
+                        <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                          {byModel.map((m) => {
+                            const share = totalTokens > 0 ? Math.round((m.total / totalTokens) * 100) : 0;
+                            return (
+                              <div key={m.name} className="space-y-1.5 px-4 py-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <span className="font-medium text-ink-strong">{m.name}</span>
+                                  <span className="font-mono text-[11px] text-ink-muted">
+                                    {formatTokens(m.total)} ({share}%) · {m.count}{" "}
+                                    {m.count === 1 ? "req" : "reqs"}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-canvas">
+                                  <div
+                                    style={{ width: `${Math.max(2, share)}%` }}
+                                    className="h-full rounded-full bg-accent"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-3 text-[10px] text-ink-subtle">
+                                  <span>In: {formatTokens(m.input)}</span>
+                                  <span>Out: {formatTokens(m.output)}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>

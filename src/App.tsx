@@ -80,6 +80,7 @@ import { useVoiceInput } from "./hooks/useVoiceInput";
 import { BUILTIN_SKILLS } from "./skills";
 import { sendHarnessNotification } from "./notifications";
 import { loadShortcuts, matchesShortcut } from "./shortcuts";
+import { estimateTokens, recordUsageEvent } from "./usage";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_ACTIVE_MODEL = "eai_harness_active_model_v1";
@@ -944,6 +945,12 @@ export default function App() {
         )
       );
       const summary = reply.content.replace(/\s+/g, " ").trim().slice(0, 90) || "Completed";
+      recordUsageEvent({
+        modelId: targetModel.id,
+        modelName: targetModel.name,
+        inputTokens: estimateTokens(item.prompt),
+        outputTokens: estimateTokens(reply.content),
+      });
       sendHarnessNotification("automation", `Automation: ${item.name}`, summary);
       setAutomations((prev) =>
         prev.map((a) =>
@@ -1322,6 +1329,13 @@ export default function App() {
         controller.signal.aborted && lastPartial
           ? { ...reply, id: streamId, content: finalContent }
           : { ...reply, content: finalContent };
+
+      recordUsageEvent({
+        modelId: activeModel.id,
+        modelName: activeModel.name,
+        inputTokens: estimateTokens(nextHistory.map((m) => m.content).join("\n")),
+        outputTokens: estimateTokens(finalReply.content),
+      });
 
       setConversations((prev) =>
         prev.map((c) =>
