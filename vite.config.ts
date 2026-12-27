@@ -767,6 +767,18 @@ function localAgentPlugin(): Plugin {
         });
       });
 
+      // List real background tasks for the Terminal sidebar
+      server.middlewares.use("/api/agent/tasks", (_req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        const tasks = Array.from(bgTasks.entries()).map(([id, t]) => ({
+          id,
+          command: t.command,
+          running: t.running,
+          startedAt: t.startedAt,
+        }));
+        res.end(JSON.stringify({ ok: true, tasks }));
+      });
+
       // Live Playwright browser frame snapshot for the inbuilt Right Panel browser
       server.middlewares.use("/api/browser/frame", (_req: any, res: any) => {
         res.setHeader("Content-Type", "application/json");

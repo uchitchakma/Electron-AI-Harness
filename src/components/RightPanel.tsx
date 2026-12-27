@@ -210,6 +210,23 @@ export const RightPanel: React.FC<{
   const [liveBusy, setLiveBusy] = useState(false);
   const lastLiveTsRef = useRef<number>(0);
 
+  // Terminal sidebar (Terminals + real Background Tasks) & command history
+  const [termSidebarOpen, setTermSidebarOpen] = useState(false);
+  const [bgTasksList, setBgTasksList] = useState<Array<{ id: string; command: string; running: boolean; startedAt: number }>>([]);
+  const [termHistoryIdx, setTermHistoryIdx] = useState<number>(-1);
+
+  const loadBgTasks = async () => {
+    try {
+      const res = await fetch("/api/agent/tasks");
+      const data = await res.json();
+      if (data?.ok && Array.isArray(data.tasks)) {
+        setBgTasksList(data.tasks);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   // Real Review (git status + diff) state
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewStatus, setReviewStatus] = useState<string>("");
@@ -465,6 +482,7 @@ export const RightPanel: React.FC<{
     setActiveTabId(newTab.id);
     if (kind === "review") void loadReview();
     if (kind === "file") void loadDirectory(".");
+    if (kind === "terminal") void loadBgTasks();
   };
 
   const closeTab = (id: string, e: React.MouseEvent) => {
@@ -1118,43 +1136,179 @@ export const RightPanel: React.FC<{
               return previewPath ? viewerPane : treePane;
             })()}
 
-            {activeTab.kind === "terminal" && (
-              <div className="flex flex-1 flex-col overflow-hidden bg-sidebar/40 font-mono text-[11px]">
-                <div className="flex-1 space-y-2 overflow-y-auto p-3 text-ink-strong">
-                  <div className="text-ink-subtle">$ electron-harness ({workspacePath})</div>
-                  {(activeTab.termLines ?? []).map((entry, idx) => (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="text-accent">$ {entry.cmd}</div>
-                      <pre
-                        className={`whitespace-pre-wrap break-words ${
-                          entry.isError ? "text-red-500" : "text-ink"
-                        }`}
-                      >
-                        {entry.output}
-                      </pre>
+            {activeTab.kind === "terminal" && (() => {
+              const termTabs = tabs.filter((t) => t.kind === "terminal");
+              const showSidebar = width >= 540 || termSidebarOpen;
+              const rootLabel = workspacePath === "." ? "public" : workspacePath.split("/").pop() || workspacePath;
+              const historyCmds = (activeTab.termLines ?? []).map((l) => l.cmd);
+
+              return (
+                <div className="flex flex-1 flex-col overflow-hidden bg-sidebar/40">
+                  {/* Top bar: shell label + actions */}
+                  <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-card/60 px-3 py-1.5 text-[11px]">
+                    <div className="flex items-center gap-1.5 font-mono font-semibold text-ink-strong">
+                      <Terminal className="h-3 w-3 text-accent" />
+                      <span>zsh</span>
                     </div>
-                  ))}
-                  {activeTab.termBusy && (
-                    <div className="text-ink-subtle animate-pulse">Running…</div>
-                  )}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openNewTab("terminal")}
+                        className="rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                        title="New terminal"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTermSidebarOpen((v) => !v);
+                          void loadBgTasks();
+                        }}
+                        className={`rounded p-1 transition ${
+                          showSidebar ? "bg-hover text-ink-strong" : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                        }`}
+                        title="Toggle Terminals & Background Tasks sidebar"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Body: shell output + optional right sidebar */}
+                  <div className="flex min-h-0 flex-1 overflow-hidden">
+                    <div className="flex min-w-0 flex-1 flex-col overflow-hidden font-mono text-[11px]">
+                      <div className="flex-1 space-y-2 overflow-y-auto p-3 text-ink-strong">
+                        {(activeTab.termLines ?? []).map((entry, idx) => (
+                          <div key={idx} className="space-y-0.5">
+                            <div>
+                              <span className="text-ink-muted">{rootLabel} % </span>
+                              <span className="text-accent">{entry.cmd}</span>
+                            </div>
+                            {entry.output && (
+                              <pre
+                                className={`whitespace-pre-wrap break-words ${
+                                  entry.isError ? "text-red-400" : "text-ink"
+                                }`}
+                              >
+                                {entry.output}
+                              </pre>
+                            )}
+                          </div>
+                        ))}
+                        {activeTab.termBusy && (
+                          <div className="text-ink-subtle animate-pulse">Running…</div>
+                        )}
+                      </div>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setTermHistoryIdx(-1);
+                          void handleTermRun(activeTab);
+                        }}
+                        className="flex items-center gap-1.5 border-t border-line/70 bg-card/70 px-3 py-2"
+                      >
+                        <span className="shrink-0 text-ink-muted">{rootLabel} %</span>
+                        <input
+                          value={activeTab.termInput ?? ""}
+                          onChange={(e) => updateTab(activeTab.id, { termInput: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "ArrowUp" && historyCmds.length > 0) {
+                              e.preventDefault();
+                              const nextIdx =
+                                termHistoryIdx < 0 ? historyCmds.length - 1 : Math.max(0, termHistoryIdx - 1);
+                              setTermHistoryIdx(nextIdx);
+                              updateTab(activeTab.id, { termInput: historyCmds[nextIdx] });
+                            } else if (e.key === "ArrowDown" && historyCmds.length > 0) {
+                              e.preventDefault();
+                              if (termHistoryIdx < 0) return;
+                              const nextIdx = termHistoryIdx + 1;
+                              if (nextIdx >= historyCmds.length) {
+                                setTermHistoryIdx(-1);
+                                updateTab(activeTab.id, { termInput: "" });
+                              } else {
+                                setTermHistoryIdx(nextIdx);
+                                updateTab(activeTab.id, { termInput: historyCmds[nextIdx] });
+                              }
+                            }
+                          }}
+                          placeholder="ls, git status, npm test…"
+                          className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                        />
+                      </form>
+                    </div>
+
+                    {showSidebar && (
+                      <div className="flex w-44 shrink-0 flex-col overflow-y-auto border-l border-line/70 bg-card/40 p-2 text-[10px]">
+                        <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          <span>Terminals</span>
+                          <button
+                            type="button"
+                            onClick={() => openNewTab("terminal")}
+                            className="rounded p-0.5 hover:bg-hover hover:text-ink-strong"
+                            title="New terminal"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <div className="mb-3 space-y-0.5">
+                          {termTabs.map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => setActiveTabId(t.id)}
+                              className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left transition ${
+                                t.id === activeTab.id
+                                  ? "bg-accent-soft font-medium text-accent"
+                                  : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                              }`}
+                            >
+                              <Terminal className="h-3 w-3 shrink-0" />
+                              <span className="truncate font-mono">zsh</span>
+                              <span className="ml-auto text-[9px] opacity-60">{t.title.replace("Terminal ", "#")}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          <span>Background Tasks</span>
+                          <button
+                            type="button"
+                            onClick={() => void loadBgTasks()}
+                            className="rounded p-0.5 hover:bg-hover hover:text-ink-strong"
+                            title="Refresh tasks"
+                          >
+                            <RefreshCw className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                        {bgTasksList.length === 0 ? (
+                          <div className="px-2 py-1 text-[10px] text-ink-subtle">
+                            No background tasks running.
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            {bgTasksList.map((task) => (
+                              <div
+                                key={task.id}
+                                className="flex items-start gap-1.5 rounded-md px-2 py-1 text-ink-muted"
+                                title={task.command}
+                              >
+                                <span
+                                  className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    task.running ? "bg-emerald-500" : "bg-ink-subtle"
+                                  }`}
+                                />
+                                <span className="truncate font-mono">{task.command}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleTermRun(activeTab);
-                  }}
-                  className="flex items-center gap-1.5 border-t border-line/80 bg-card/70 px-2.5 py-2"
-                >
-                  <span className="text-accent">$</span>
-                  <input
-                    value={activeTab.termInput ?? ""}
-                    onChange={(e) => updateTab(activeTab.id, { termInput: e.target.value })}
-                    placeholder="ls, git status, npm test…"
-                    className="flex-1 bg-transparent text-[11px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
-                  />
-                </form>
-              </div>
-            )}
+              );
+            })()}
 
             {activeTab.kind === "browser" && (
               <div className="flex flex-1 flex-col overflow-hidden">
