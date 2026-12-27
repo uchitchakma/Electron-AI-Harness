@@ -221,8 +221,12 @@ export default function App() {
   const [input, setInput] = useState("");
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 1024
+  );
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 1024
+  );
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -500,10 +504,24 @@ export default function App() {
   const recentConvs = projectConvs.filter((c) => !c.pinned);
 
   return (
-    <div className="flex h-full w-full bg-canvas text-ink">
-      {/* Left Sidebar (warm Everforest sand) */}
-      {sidebarOpen && (
-        <aside className="flex w-60 shrink-0 flex-col border-r border-line/80 bg-sidebar px-2.5 py-2.5">
+    <div className="relative flex h-full w-full overflow-hidden bg-canvas text-ink">
+      {/* Mobile backdrop for Left Sidebar drawer */}
+      <div
+        onClick={() => setSidebarOpen(false)}
+        className={`fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px] transition-opacity duration-200 lg:hidden ${
+          sidebarOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        aria-hidden="true"
+      />
+
+      {/* Left Sidebar (overlay drawer on mobile/tablet, docked on desktop) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] shrink-0 flex-col border-r border-line/80 bg-sidebar px-2.5 py-2.5 shadow-2xl transition-all duration-300 ease-out lg:static lg:z-auto lg:w-60 lg:max-w-none lg:shadow-none ${
+          sidebarOpen
+            ? "translate-x-0 opacity-100"
+            : "-translate-x-full opacity-0 pointer-events-none lg:-ml-60 lg:translate-x-0"
+        }`}
+      >
           {/* Primary Action */}
           <button
             type="button"
@@ -807,8 +825,7 @@ export default function App() {
               <span>Settings</span>
             </button>
           </div>
-        </aside>
-      )}
+      </aside>
 
       {/* Main Column */}
       <main className="flex min-w-0 flex-1 flex-col bg-canvas">
@@ -1321,16 +1338,23 @@ export default function App() {
         )}
       </main>
 
-      {/* Right Side Panel (Review, Open File, Terminal, Browser, Side Question, Skills, Plugins) */}
-      {inspectorOpen && (
-        <RightPanel
-          activeModel={activeModel}
-          workspacePath={workspacePath}
-          installedPluginsCount={installedPlugins.length}
-          mode={mode}
-          onOpenPlugins={() => setView("plugins")}
-        />
-      )}
+      {/* Right Side Panel (overlay drawer on mobile/tablet, docked resizable on desktop) */}
+      <div
+        onClick={() => setInspectorOpen(false)}
+        className={`fixed inset-0 z-30 bg-black/35 backdrop-blur-[1px] transition-opacity duration-200 lg:hidden ${
+          inspectorOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+        aria-hidden="true"
+      />
+      <RightPanel
+        open={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        activeModel={activeModel}
+        workspacePath={workspacePath}
+        installedPluginsCount={installedPlugins.length}
+        mode={mode}
+        onOpenPlugins={() => setView("plugins")}
+      />
 
       {addingOrg && (
         <div

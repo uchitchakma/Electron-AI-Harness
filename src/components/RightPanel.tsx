@@ -66,12 +66,14 @@ function tabIcon(kind: TabKind, className = "h-3.5 w-3.5") {
 }
 
 export const RightPanel: React.FC<{
+  open?: boolean;
+  onClose?: () => void;
   activeModel: ModelProfile;
   workspacePath: string;
   installedPluginsCount: number;
   mode: AgentMode;
   onOpenPlugins: () => void;
-}> = ({ activeModel, workspacePath, installedPluginsCount, mode, onOpenPlugins }) => {
+}> = ({ open = true, onClose, activeModel, workspacePath, installedPluginsCount, mode, onOpenPlugins }) => {
   const [tabs, setTabs] = useState<PanelTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("home");
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -325,9 +327,26 @@ export const RightPanel: React.FC<{
       {dragging && <div className="fixed inset-0 z-50 cursor-col-resize select-none" />}
       <aside
         style={{ width: `${width}px` }}
-        className="relative hidden shrink-0 flex-col border-l border-line/80 bg-canvas lg:flex"
+        className={`fixed inset-y-0 right-0 z-40 flex max-w-[92vw] shrink-0 flex-col border-l border-line/80 bg-canvas shadow-2xl transition-all duration-300 ease-out lg:static lg:z-auto lg:max-w-none lg:shadow-none ${
+          open
+            ? "translate-x-0 opacity-100"
+            : "translate-x-full opacity-0 pointer-events-none lg:hidden"
+        }`}
       >
-        {/* Draggable resize handle on left edge */}
+        {onClose && (
+          <div className="flex items-center justify-between border-b border-line/70 px-3 py-2 lg:hidden">
+            <span className="text-xs font-semibold text-ink-strong">Tools &amp; Runtime</span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+              aria-label="Close panel"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        {/* Draggable resize handle on left edge (desktop only) */}
         <div
           role="separator"
           aria-orientation="vertical"
