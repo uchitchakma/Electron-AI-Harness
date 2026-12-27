@@ -176,6 +176,7 @@ export default function App() {
     Array<{ id: string; text: string; images?: string[] }>
   >([]);
   const userStoppedRef = useRef(false);
+  const forcedNextRef = useRef<{ id: string; text: string; images?: string[] } | null>(null);
   const folderAttachInputRef = useRef<HTMLInputElement>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     loadJson<Conversation[]>(STORAGE_CONVS, [])
@@ -590,7 +591,15 @@ export default function App() {
   }, [input]);
 
   useEffect(() => {
-    if (busy || userStoppedRef.current || queuedMessages.length === 0) return;
+    if (busy) return;
+    if (forcedNextRef.current) {
+      const forced = forcedNextRef.current;
+      forcedNextRef.current = null;
+      userStoppedRef.current = false;
+      void handleSend(forced.text, forced.images);
+      return;
+    }
+    if (userStoppedRef.current || queuedMessages.length === 0) return;
     const [next, ...rest] = queuedMessages;
     setQueuedMessages(rest);
     void handleSend(next.text, next.images);
@@ -2124,16 +2133,36 @@ export default function App() {
                             {q.text || "(screenshot attached)"}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setQueuedMessages((prev) => prev.filter((x) => x.id !== q.id))
-                          }
-                          className="shrink-0 rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
-                          aria-label="Remove queued message"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQueuedMessages((prev) => prev.filter((x) => x.id !== q.id));
+                              if (busy) {
+                                forcedNextRef.current = q;
+                                userStoppedRef.current = false;
+                                abortRef.current?.abort();
+                                setBusy(false);
+                              } else {
+                                void handleSend(q.text, q.images);
+                              }
+                            }}
+                            className="rounded-md border border-line bg-canvas px-1.5 py-0.5 text-[10px] font-medium text-accent transition hover:border-accent"
+                            title="Stop current response and run this message now"
+                          >
+                            Run now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQueuedMessages((prev) => prev.filter((x) => x.id !== q.id))
+                            }
+                            className="shrink-0 rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                            aria-label="Remove queued message"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
