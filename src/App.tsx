@@ -1598,6 +1598,11 @@ export default function App() {
           setModels((prev) => prev.filter((m) => m.id !== id));
           if (activeModelId === id) setActiveModelId(BUNDLED_MODEL.id);
         }}
+        onRemoveModels={(ids) => {
+          const removeSet = new Set(ids);
+          setModels((prev) => prev.filter((m) => !removeSet.has(m.id)));
+          if (removeSet.has(activeModelId)) setActiveModelId(BUNDLED_MODEL.id);
+        }}
         onToggleModel={(id) => {
           setModels((prev) => {
             const next = prev.map((m) =>

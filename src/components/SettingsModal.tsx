@@ -125,6 +125,7 @@ interface SettingsModalProps {
   onSelectModel: (id: string) => void;
   onAddModel: (model: ModelProfile) => void;
   onRemoveModel: (id: string) => void;
+  onRemoveModels?: (ids: string[]) => void;
   onToggleModel: (id: string) => void;
   onWorkspaceChange: (path: string) => void;
   onOpenOnboarding?: () => void;
@@ -227,6 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectModel,
   onAddModel,
   onRemoveModel,
+  onRemoveModels,
   onToggleModel,
   onWorkspaceChange,
   onOpenOnboarding,
@@ -255,6 +257,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   });
   const [providerStatus, setProviderStatus] = useState<Record<string, string>>({});
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
+  const [confirmDeleteProvider, setConfirmDeleteProvider] = useState<ProviderDef | null>(null);
   const [connectedProviders, setConnectedProviders] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_CONNECTED_PROVIDERS);
@@ -302,14 +305,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setProviderModalOpen(true);
   };
 
-  const removeConnectedProvider = (id: string) => {
-    updateProviderKey(id, "");
-    persistConnectedProviders(connectedProviders.filter((x) => x !== id));
+  const getModelsForProvider = (prov: ProviderDef): ModelProfile[] => {
+    const effectiveBase = (
+      (prov.authType === "local" && providerKeys[`${prov.id}__url`]) ||
+      prov.baseUrl
+    )
+      .trim()
+      .replace(/\/+$/, "")
+      .toLowerCase();
+    let effectiveHost = "";
+    try {
+      effectiveHost = new URL(effectiveBase).host.toLowerCase();
+    } catch {
+      effectiveHost = "";
+    }
+    return models.filter((m) => {
+      if (m.bundled || m.kind === "local_gguf") return false;
+      const mUrl = (m.base_url ?? "").trim().replace(/\/+$/, "").toLowerCase();
+      if (!mUrl) return false;
+      if (mUrl === effectiveBase || mUrl.startsWith(effectiveBase)) return true;
+      if (effectiveHost) {
+        try {
+          if (new URL(mUrl).host.toLowerCase() === effectiveHost) return true;
+        } catch {
+          // ignore invalid url
+        }
+      }
+      return false;
+    });
+  };
+
+  const removeConnectedProvider = (prov: ProviderDef) => {
+    const matchingIds = getModelsForProvider(prov).map((m) => m.id);
+    if (matchingIds.length > 0) {
+      if (onRemoveModels) {
+        onRemoveModels(matchingIds);
+      } else {
+        matchingIds.forEach((mid) => onRemoveModel(mid));
+      }
+    }
+    updateProviderKey(prov.id, "");
+    if (prov.authType === "local") {
+      updateProviderKey(`${prov.id}__url`, "");
+    }
+    persistConnectedProviders(connectedProviders.filter((x) => x !== prov.id));
     setProviderStatus((prev) => {
       const next = { ...prev };
-      delete next[id];
+      delete next[prov.id];
       return next;
     });
+    setConfirmDeleteProvider(null);
   };
 
   const updateProviderKey = (id: string, value: string) => {
@@ -1080,7 +1125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => removeConnectedProvider(prov.id)}
+                                onClick={() => setConfirmDeleteProvider(prov)}
                                 className="rounded-lg p-1.5 text-ink-subtle transition hover:bg-hover hover:text-red-500"
                                 title="Remove provider"
                                 aria-label={`Remove ${prov.name}`}
@@ -1503,6 +1548,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {confirmDeleteProvider && (() => {
+        const linkedModels = getModelsForProvider(confirmDeleteProvider);
+        return (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+            onClick={() => setConfirmDeleteProvider(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-2xl border border-line bg-card p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h4 className="text-base font-semibold text-ink-strong">
+                Remove {confirmDeleteProvider.name}?
+              </h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+                This will disconnect <strong className="text-ink-strong">{confirmDeleteProvider.name}</strong>, clear its saved credentials
+                {linkedModels.length > 0 ? (
+                  <>
+                    , and remove <strong className="text-ink-strong">{linkedModels.length}</strong>{" "}
+                    {linkedModels.length === 1 ? "model" : "models"} from your Models list.
+                  </>
+                ) : (
+                  "."
+                )}
+              </p>
+              <div className="mt-5 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteProvider(null)}
+                  className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:bg-hover"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeConnectedProvider(confirmDeleteProvider)}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-red-700"
+                >
+                  Remove Provider
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {providerModalOpen && (
         <div
