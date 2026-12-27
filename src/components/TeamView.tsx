@@ -60,6 +60,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [subView, setSubView] = useState<"chat" | "manage">("chat");
   const [modalTeamId, setModalTeamId] = useState<string | null>(null);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
+  const [addAgentModalOpen, setAddAgentModalOpen] = useState(false);
   const [agentName, setAgentName] = useState("");
   const [agentRole, setAgentRole] = useState("");
   const [agentGoal, setAgentGoal] = useState("");
@@ -177,6 +178,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
     setAgentName("");
     setAgentRole("");
     setAgentGoal("");
+    setAddAgentModalOpen(false);
   };
 
   const handleUpdateAgentGoal = (teamId: string, memberId: string, goal: string) => {
@@ -754,40 +756,70 @@ export const TeamView: React.FC<TeamViewProps> = ({
             {/* + Add Team Card */}
             <button
               type="button"
-              onClick={() => setShowPresetPicker((v) => !v)}
+              onClick={() => setShowPresetPicker(true)}
               className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line bg-canvas/50 p-4 text-xs font-medium text-ink-muted transition hover:border-accent hover:text-accent"
             >
               <Plus className="h-6 w-6" />
               <span>Add Team</span>
             </button>
           </div>
+        </section>
+      </div>
 
-          {showPresetPicker && (
-            <div className="flex flex-wrap gap-2 rounded-xl border border-line bg-card/80 p-3">
-              <span className="w-full text-[11px] font-medium text-ink-muted">
-                Choose a preset or start blank:
-              </span>
+      {/* -------------------- ADD TEAM POPUP MODAL -------------------- */}
+      {showPresetPicker && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          onClick={() => setShowPresetPicker(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-semibold text-ink-strong">Add Team</h4>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Choose a preset team or start with a blank team.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPresetPicker(false)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {TEAM_PRESETS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => handleAddPresetTeam(p.id)}
-                  className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+                  className="flex flex-col items-start rounded-xl border border-line bg-canvas p-3 text-left transition hover:border-accent hover:bg-hover"
                 >
-                  + {p.name}
+                  <span className="text-xs font-semibold text-ink-strong">+ {p.name}</span>
+                  <span className="mt-0.5 text-[10px] text-ink-muted">
+                    {p.members.length} agents · {p.members.map((m) => m.name).join(", ")}
+                  </span>
                 </button>
               ))}
               <button
                 type="button"
                 onClick={handleAddBlankTeam}
-                className="rounded-lg border border-dashed border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-muted hover:border-accent hover:text-ink-strong"
+                className="flex flex-col items-start rounded-xl border border-dashed border-line bg-canvas/50 p-3 text-left transition hover:border-accent hover:bg-hover sm:col-span-2"
               >
-                + Blank Team
+                <span className="text-xs font-semibold text-ink-strong">+ Blank Team</span>
+                <span className="mt-0.5 text-[10px] text-ink-muted">
+                  Start empty and add custom agents
+                </span>
               </button>
             </div>
-          )}
-        </section>
-      </div>
+          </div>
+        </div>
+      )}
 
       {/* -------------------- MANAGE TEAM POPUP MODAL -------------------- */}
       {modalTeam && (
@@ -857,53 +889,28 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 </div>
               )}
 
-              {/* Add Agent Form */}
-              <form
-                onSubmit={handleAddAgent}
-                className="space-y-2.5 rounded-xl border border-line bg-canvas p-3.5"
-              >
-                <div className="text-[11px] font-semibold text-ink-strong">Add Agent</div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <input
-                    value={agentName}
-                    onChange={(e) => setAgentName(e.target.value)}
-                    placeholder="Name (e.g. Devon)"
-                    className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
-                    required
-                  />
-                  <input
-                    value={agentRole}
-                    onChange={(e) => setAgentRole(e.target.value)}
-                    placeholder="Role (e.g. QA Engineer)"
-                    className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
-                    required
-                  />
-                </div>
-                <textarea
-                  rows={2}
-                  value={agentGoal}
-                  onChange={(e) => setAgentGoal(e.target.value)}
-                  placeholder="Instructions / what this agent should do…"
-                  className="w-full resize-none rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
-                />
-                <div className="flex justify-end">
+              {/* Existing Agents List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold text-ink-muted">
+                    Agents ({modalTeam.members.length})
+                  </div>
                   <button
-                    type="submit"
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg"
+                    type="button"
+                    onClick={() => {
+                      setAgentName("");
+                      setAgentRole("");
+                      setAgentGoal("");
+                      setAddAgentModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg shadow-sm transition hover:opacity-90"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Agent
                   </button>
                 </div>
-              </form>
-
-              {/* Existing Agents List */}
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-semibold text-ink-muted">
-                  Agents ({modalTeam.members.length})
-                </div>
                 {modalTeam.members.length === 0 ? (
-                  <p className="text-xs text-ink-subtle">No agents yet. Add one above!</p>
+                  <p className="text-xs text-ink-subtle">No agents yet. Click Add Agent to create one!</p>
                 ) : (
                   modalTeam.members.map((m) => {
                     const locked = isLockedAgent(m);
@@ -972,6 +979,88 @@ export const TeamView: React.FC<TeamViewProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* -------------------- ADD AGENT POPUP MODAL -------------------- */}
+      {modalTeam && addAgentModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          onClick={() => setAddAgentModalOpen(false)}
+        >
+          <form
+            onSubmit={handleAddAgent}
+            className="w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-semibold text-ink-strong">Add Agent</h4>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Add a new agent to <strong className="text-ink-strong">{modalTeam.name}</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddAgentModalOpen(false)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-strong">Name</label>
+                <input
+                  autoFocus
+                  value={agentName}
+                  onChange={(e) => setAgentName(e.target.value)}
+                  placeholder="e.g. Devon"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-strong">Role</label>
+                <input
+                  value={agentRole}
+                  onChange={(e) => setAgentRole(e.target.value)}
+                  placeholder="e.g. QA Engineer"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-strong">
+                  Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  value={agentGoal}
+                  onChange={(e) => setAgentGoal(e.target.value)}
+                  placeholder="What this agent should do…"
+                  className="w-full resize-none rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setAddAgentModalOpen(false)}
+                className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg shadow-sm transition hover:opacity-90"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Agent
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
