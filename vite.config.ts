@@ -779,7 +779,7 @@ function localAgentPlugin(): Plugin {
         res.end(JSON.stringify({ ok: true, tasks }));
       });
 
-      // Live Playwright browser navigation actions (back / forward / reload)
+      // Live Playwright browser interactive actions (back / forward / reload / click / wheel / type / press / resize)
       server.middlewares.use("/api/browser/action", (req: any, res: any) => {
         res.setHeader("Content-Type", "application/json");
         if (req.method !== "POST") {
@@ -791,24 +791,58 @@ function localAgentPlugin(): Plugin {
         req.on("data", (chunk: any) => (body += chunk));
         req.on("end", async () => {
           try {
-            const { action } = JSON.parse(body || "{}");
+            const payload = JSON.parse(body || "{}");
+            const { action } = payload;
             if (!pwPage || pwPage.isClosed?.()) {
               res.end(JSON.stringify({ ok: false, error: "No active browser page." }));
               return;
             }
-            if (action === "back") await pwPage.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
-            else if (action === "forward") await pwPage.goForward({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
-            else if (action === "reload") await pwPage.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
-            await pwPage.waitForTimeout(250);
+            if (action === "resize") {
+              const w = Math.max(320, Math.min(1920, Math.round(Number(payload.width) || 1280)));
+              const h = Math.max(320, Math.min(1400, Math.round(Number(payload.height) || 800)));
+              await pwPage.setViewportSize({ width: w, height: h }).catch(() => {});
+              await pwPage.waitForTimeout(150);
+            } else if (action === "back") {
+              await pwPage.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+              await pwPage.waitForTimeout(200);
+            } else if (action === "forward") {
+              await pwPage.goForward({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+              await pwPage.waitForTimeout(200);
+            } else if (action === "reload") {
+              await pwPage.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+              await pwPage.waitForTimeout(200);
+            } else if (action === "click") {
+              const x = Number(payload.x);
+              const y = Number(payload.y);
+              if (Number.isFinite(x) && Number.isFinite(y)) {
+                await pwPage.mouse.click(x, y);
+                await pwPage.waitForTimeout(250);
+              }
+            } else if (action === "wheel") {
+              const dy = Number(payload.deltaY) || 0;
+              await pwPage.mouse.wheel(0, dy);
+              await pwPage.waitForTimeout(120);
+            } else if (action === "type") {
+              const text = String(payload.text ?? "");
+              if (text) await pwPage.keyboard.type(text);
+              await pwPage.waitForTimeout(80);
+            } else if (action === "press") {
+              const key = String(payload.key ?? "");
+              if (key) await pwPage.keyboard.press(key);
+              await pwPage.waitForTimeout(250);
+            }
             const [buf, title] = await Promise.all([
-              pwPage.screenshot({ type: "jpeg", quality: 68 }),
+              pwPage.screenshot({ type: "jpeg", quality: 72 }),
               pwPage.title().catch(() => ""),
             ]);
+            const vp = pwPage.viewportSize?.() || { width: 1280, height: 800 };
             res.end(
               JSON.stringify({
                 ok: true,
                 url: pwPage.url(),
                 title: title || "",
+                width: vp.width,
+                height: vp.height,
                 screenshot: `data:image/jpeg;base64,${(buf as Buffer).toString("base64")}`,
               })
             );

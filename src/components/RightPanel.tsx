@@ -211,6 +211,12 @@ export const RightPanel: React.FC<{
   const dragStartRef = useRef<{ x: number; startWidth: number }>({ x: 0, startWidth: DEFAULT_WIDTH });
   const [liveBusy, setLiveBusy] = useState(false);
   const lastLiveTsRef = useRef<number>(0);
+  const liveContainerRef = useRef<HTMLDivElement>(null);
+  const liveImgRef = useRef<HTMLImageElement>(null);
+  const lastViewportRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
+  const resizeTimerRef = useRef<number | null>(null);
+  const wheelTimerRef = useRef<number | null>(null);
+  const wheelDeltaRef = useRef<number>(0);
 
   // Terminal sidebar (Terminals + real Background Tasks) & command history
   const [termSidebarOpen, setTermSidebarOpen] = useState(false);
@@ -407,13 +413,16 @@ export const RightPanel: React.FC<{
     }
   };
 
-  const runLiveBrowserAction = async (action: "back" | "forward" | "reload") => {
-    setLiveBusy(true);
+  const runLiveBrowserAction = async (
+    action: "back" | "forward" | "reload" | "resize" | "click" | "wheel" | "type" | "press",
+    extra?: Record<string, unknown>
+  ) => {
+    if (action !== "wheel" && action !== "type") setLiveBusy(true);
     try {
       const res = await fetch("/api/browser/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(extra || {}) }),
       });
       const data = await res.json();
       if (data?.ok && onLiveBrowserUpdate) {
@@ -428,9 +437,38 @@ export const RightPanel: React.FC<{
     } catch {
       // ignore
     } finally {
-      setLiveBusy(false);
+      if (action !== "wheel" && action !== "type") setLiveBusy(false);
     }
   };
+
+  // Match Playwright viewport to the actual Right Panel container size
+  const activeTabForResize = tabs.find((t) => t.id === activeTabId);
+  const isLiveBrowserActive = Boolean(activeTabForResize?.kind === "browser" && activeTabForResize?.liveMode);
+  useEffect(() => {
+    if (!isLiveBrowserActive || !liveContainerRef.current) return;
+    const el = liveContainerRef.current;
+    const syncViewport = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(320, Math.min(1920, Math.round(rect.width)));
+      const h = Math.max(320, Math.min(1400, Math.round(rect.height)));
+      if (w < 100 || h < 100) return;
+      if (Math.abs(w - lastViewportRef.current.w) < 16 && Math.abs(h - lastViewportRef.current.h) < 16) return;
+      lastViewportRef.current = { w, h };
+      void runLiveBrowserAction("resize", { width: w, height: h });
+    };
+    const ro = new ResizeObserver(() => {
+      if (resizeTimerRef.current) window.clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = window.setTimeout(syncViewport, 250);
+    });
+    ro.observe(el);
+    // Sync once when switching to a live browser tab
+    resizeTimerRef.current = window.setTimeout(syncViewport, 120);
+    return () => {
+      ro.disconnect();
+      if (resizeTimerRef.current) window.clearTimeout(resizeTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLiveBrowserActive, activeTabId]);
 
   useEffect(() => {
     if (!plusMenuOpen) return;
@@ -1509,25 +1547,61 @@ export const RightPanel: React.FC<{
                 </form>
 
                 {activeTab.liveMode ? (
-                  <div className="flex flex-1 flex-col overflow-hidden bg-canvas">
-                    <div className="flex flex-1 items-start justify-center overflow-auto bg-white">
-                      {liveBrowser?.screenshot ? (
-                        <img
-                          src={liveBrowser.screenshot}
-                          alt={liveBrowser.title || "Live agent browser"}
-                          className="w-full object-contain"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center bg-canvas px-4 text-center text-[11px] text-ink-muted">
-                          <Globe className="mb-2 h-6 w-6 text-ink-subtle" />
-                          <p>
-                            {liveBusy
-                              ? "Opening page in Chromium…"
-                              : "Enter a URL above or ask the AI to browse."}
-                          </p>
-                        </div>
-                      )}
-                    </div>
+                  <div
+                    ref={liveContainerRef}
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.altKey) return;
+                      if (["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Delete"].includes(e.key)) {
+                        e.preventDefault();
+                        void runLiveBrowserAction("press", { key: e.key });
+                      } else if (e.key.length === 1) {
+                        e.preventDefault();
+                        void runLiveBrowserAction("type", { text: e.key });
+                      }
+                    }}
+                    onWheel={(e) => {
+                      wheelDeltaRef.current += e.deltaY;
+                      if (wheelTimerRef.current) return;
+                      wheelTimerRef.current = window.setTimeout(() => {
+                        const dy = wheelDeltaRef.current;
+                        wheelDeltaRef.current = 0;
+                        wheelTimerRef.current = null;
+                        if (Math.abs(dy) > 4) void runLiveBrowserAction("wheel", { deltaY: dy });
+                      }, 120);
+                    }}
+                    className="relative flex flex-1 flex-col overflow-hidden bg-white focus:outline-none focus:ring-1 focus:ring-inset focus:ring-accent/40"
+                  >
+                    {liveBrowser?.screenshot ? (
+                      <img
+                        ref={liveImgRef}
+                        src={liveBrowser.screenshot}
+                        alt={liveBrowser.title || "Live agent browser"}
+                        draggable={false}
+                        onClick={(e) => {
+                          const img = liveImgRef.current;
+                          if (!img) return;
+                          const rect = img.getBoundingClientRect();
+                          if (rect.width <= 0 || rect.height <= 0) return;
+                          const scaleX = img.naturalWidth / rect.width;
+                          const scaleY = img.naturalHeight / rect.height;
+                          const x = Math.round((e.clientX - rect.left) * scaleX);
+                          const y = Math.round((e.clientY - rect.top) * scaleY);
+                          (e.currentTarget.parentElement as HTMLElement | null)?.focus();
+                          void runLiveBrowserAction("click", { x, y });
+                        }}
+                        className="h-full w-full cursor-pointer select-none object-cover object-top"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center bg-canvas px-4 text-center text-[11px] text-ink-muted">
+                        <Globe className="mb-2 h-6 w-6 text-ink-subtle" />
+                        <p>
+                          {liveBusy
+                            ? "Opening page in Chromium…"
+                            : "Enter a URL above or ask the AI to browse."}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <iframe
