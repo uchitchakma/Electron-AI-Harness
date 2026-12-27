@@ -1543,50 +1543,70 @@ export const RightPanel: React.FC<{
               </div>
             )}
 
-            {activeTab.kind === "side" && (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
-                  {(activeTab.sideMsgs ?? []).length === 0 && (
-                    <div className="text-ink-muted">
-                      Ask a quick side question without leaving the main conversation.
+            {activeTab.kind === "side" && (() => {
+              const firstUserMsg = (activeTab.sideMsgs ?? []).find((m) => m.role === "user");
+              const heading = firstUserMsg
+                ? firstUserMsg.content.slice(0, 38) + (firstUserMsg.content.length > 38 ? "…" : "")
+                : "New Side Question";
+              return (
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="border-b border-line/70 px-3.5 py-2 text-[11px] font-semibold text-ink-strong truncate">
+                    {heading}
+                  </div>
+                  <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs">
+                    {(activeTab.sideMsgs ?? []).length === 0 ? (
+                      <div className="flex h-full flex-col items-center justify-center px-4 text-center text-ink-muted">
+                        <MessageSquarePlus className="mb-2 h-5 w-5 text-ink-subtle" />
+                        <p className="text-[11px]">
+                          Ask a side question without interrupting the main conversation
+                        </p>
+                      </div>
+                    ) : (
+                      (activeTab.sideMsgs ?? []).map((m) => (
+                        <div
+                          key={m.id}
+                          className={`rounded-xl px-3 py-2 ${
+                            m.role === "user"
+                              ? "ml-6 bg-accent-soft text-ink-strong"
+                              : "mr-2 border border-line/70 bg-card/80 text-ink whitespace-pre-wrap"
+                          }`}
+                        >
+                          {m.content}
+                        </div>
+                      ))
+                    )}
+                    {activeTab.sideBusy && (
+                      <div className="text-[11px] text-ink-subtle animate-pulse">Thinking…</div>
+                    )}
+                  </div>
+                  <div className="p-2.5 pt-1">
+                    <div className="rounded-2xl border border-line bg-card/90 px-3 py-2 shadow-sm focus-within:border-accent">
+                      <input
+                        value={activeTab.sideInput ?? ""}
+                        onChange={(e) => updateTab(activeTab.id, { sideInput: e.target.value })}
+                        onKeyDown={(e) => e.key === "Enter" && void handleSideSend(activeTab)}
+                        placeholder="Ask anything…"
+                        className="w-full bg-transparent text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                      />
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="truncate text-[10px] font-medium text-ink-muted">
+                          {activeModel.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleSideSend(activeTab)}
+                          disabled={activeTab.sideBusy || !(activeTab.sideInput ?? "").trim()}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-45"
+                          aria-label="Send side question"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  {(activeTab.sideMsgs ?? []).map((m) => (
-                    <div
-                      key={m.id}
-                      className={`rounded-xl px-3 py-2 ${
-                        m.role === "user"
-                          ? "ml-6 bg-accent-soft text-ink-strong"
-                          : "mr-2 border border-line/70 bg-card/80 text-ink"
-                      }`}
-                    >
-                      {m.content}
-                    </div>
-                  ))}
-                  {activeTab.sideBusy && (
-                    <div className="text-ink-subtle animate-pulse">Thinking…</div>
-                  )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 border-t border-line/80 p-2">
-                  <input
-                    value={activeTab.sideInput ?? ""}
-                    onChange={(e) => updateTab(activeTab.id, { sideInput: e.target.value })}
-                    onKeyDown={(e) => e.key === "Enter" && void handleSideSend(activeTab)}
-                    placeholder="Quick question…"
-                    className="flex-1 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSideSend(activeTab)}
-                    disabled={activeTab.sideBusy || !(activeTab.sideInput ?? "").trim()}
-                    className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-fg disabled:opacity-45"
-                    aria-label="Send side question"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </aside>
