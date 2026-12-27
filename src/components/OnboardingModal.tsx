@@ -15,7 +15,7 @@ import { ElectronLogo } from "./ElectronLogo";
 
 export type PlatformOs = "macos" | "windows" | "linux" | "android" | "ios";
 
-function detectOs(): PlatformOs {
+export function detectOs(): PlatformOs {
   if (typeof navigator === "undefined") return "macos";
   const ua = navigator.userAgent.toLowerCase();
   if (/iphone|ipad|ipod/.test(ua)) return "ios";
@@ -25,7 +25,7 @@ function detectOs(): PlatformOs {
   return "macos";
 }
 
-interface OsGuide {
+export interface OsGuide {
   id: PlatformOs;
   label: string;
   kind: "desktop" | "mobile";
@@ -170,19 +170,24 @@ const OS_GUIDES: OsGuide[] = [
   },
 ];
 
+export function getOsGuide(os?: PlatformOs): OsGuide {
+  const target = os ?? detectOs();
+  return OS_GUIDES.find((g) => g.id === target) ?? OS_GUIDES[0];
+}
+
 export const OnboardingModal: React.FC<{
   open: boolean;
   onComplete: () => void;
   onOpenPermissions?: () => void;
 }> = ({ open, onComplete, onOpenPermissions }) => {
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [selectedOs, setSelectedOs] = useState<PlatformOs>(() => detectOs());
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   if (!open) return null;
 
   const detected = detectOs();
-  const guide = OS_GUIDES.find((g) => g.id === selectedOs) ?? OS_GUIDES[0];
+  const guide = getOsGuide(detected);
+  const DeviceIcon = guide.kind === "mobile" ? Smartphone : Laptop;
 
   const handleCopy = async (cmd: string) => {
     try {
@@ -211,7 +216,6 @@ export const OnboardingModal: React.FC<{
               <div className="text-sm font-semibold text-ink-strong">Electron AI Harness Setup</div>
               <div className="text-[11px] text-ink-muted">
                 Step {step + 1} of 3 · {guide.label}
-                {selectedOs === detected ? " (detected)" : ""}
               </div>
             </div>
           </div>
@@ -256,64 +260,39 @@ export const OnboardingModal: React.FC<{
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-semibold text-ink-strong">
-                  One Harness across every device
+                  Welcome to Electron AI Harness
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-                  Choose your platform below to review the exact permissions and setup steps for local files, terminal, browser automation, and offline models.
+                  We'll walk you through the quick {guide.label} setup so local files, terminal commands, browser automation, and offline models work smoothly.
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {OS_GUIDES.map((item) => {
-                  const active = item.id === selectedOs;
-                  const Icon = item.kind === "mobile" ? Smartphone : Laptop;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSelectedOs(item.id)}
-                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
-                        active
-                          ? "border-accent bg-accent-soft text-ink-strong"
-                          : "border-line bg-card/70 text-ink hover:bg-card"
-                      }`}
-                    >
-                      <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-ink-muted"}`} />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold">{item.label}</div>
-                        <div className="truncate text-[10px] text-ink-subtle">
-                          {item.id === detected ? "Detected" : item.kind}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+              <div className="flex items-start gap-3 rounded-xl border border-accent bg-accent-soft p-4">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-canvas text-accent shadow-sm">
+                  <DeviceIcon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink-strong">{guide.label} detected</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">{guide.summary}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {guide.steps.map((s, i) => (
+                  <div key={s.title} className="flex items-center gap-2.5 rounded-xl border border-line bg-card/70 px-3 py-2.5">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sidebar text-[11px] font-semibold text-ink-strong">
+                      {i + 1}
+                    </span>
+                    <span className="truncate text-xs font-medium text-ink-strong">{s.title}</span>
+                  </div>
+                ))}
               </div>
             </div>
           )}
 
           {step === 1 && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-semibold text-ink-strong">{guide.headline}</h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">{guide.summary}</p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {OS_GUIDES.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedOs(item.id)}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                      item.id === selectedOs
-                        ? "border-accent bg-accent-soft text-accent"
-                        : "border-line bg-card text-ink-muted hover:text-ink-strong"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div>
+                <h2 className="text-base font-semibold text-ink-strong">{guide.headline}</h2>
+                <p className="mt-0.5 text-xs text-ink-muted">{guide.summary}</p>
               </div>
               <div className="space-y-2.5 pt-1">
                 {guide.steps.map((s, i) => (

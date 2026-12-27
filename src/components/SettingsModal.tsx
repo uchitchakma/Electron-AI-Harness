@@ -36,6 +36,7 @@ import {
 } from "../types";
 import { resolveApiBaseUrl, uid } from "../bridge";
 import { ElectronLogo } from "./ElectronLogo";
+import { getOsGuide } from "./OnboardingModal";
 
 export type SettingsTab =
   | "general"
@@ -1444,26 +1445,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                   <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-ink-strong">macOS Full Disk Access</div>
-                        <div className="text-xs text-ink-muted">
-                          Optional — only needed if the agent reads Desktop, Documents, or Downloads outside your project folder.
+                    {getOsGuide().steps.map((s) => (
+                      <div key={s.title} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-ink-strong">{s.title}</div>
+                          <div className="text-xs text-ink-muted">{s.detail}</div>
+                          {s.command && (
+                            <code className="mt-1.5 inline-block rounded bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink-strong border border-line">
+                              {s.command}
+                            </code>
+                          )}
                         </div>
+                        {s.actionHref && s.actionLabel && (
+                          <a
+                            href={s.actionHref}
+                            className="shrink-0 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
+                          >
+                            {s.actionLabel} →
+                          </a>
+                        )}
                       </div>
-                      <a
-                        href="x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-                        className="shrink-0 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
-                      >
-                        Open macOS Settings →
-                      </a>
-                    </div>
-                    <div className="px-4 py-3">
-                      <div className="text-sm font-medium text-ink-strong">Windows SmartScreen / Firewall</div>
-                      <div className="text-xs text-ink-muted">
-                        Unsigned indie builds may prompt Windows SmartScreen once on first launch — click <strong>More info → Run anyway</strong>. Local file &amp; terminal tools need no extra admin rights.
-                      </div>
-                    </div>
+                    ))}
                     <div className="px-4 py-3">
                       <div className="text-sm font-medium text-ink-strong">Built-in Safety Guardrails</div>
                       <div className="mt-1 text-xs text-ink-muted">
