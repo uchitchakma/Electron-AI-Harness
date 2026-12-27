@@ -13,6 +13,11 @@ import {
   Clock,
   Copy,
   Cpu,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  Film,
+  Music,
   Folder,
   GitFork,
   Globe,
@@ -409,16 +414,86 @@ export default function App() {
     inputRef.current?.focus();
   };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<
+    Array<{
+      id: string;
+      name: string;
+      kind: "sheet" | "doc" | "pdf" | "video" | "audio" | "code" | "markdown" | "folder" | "file";
+      sizeLabel: string;
+      path?: string;
+      textContent?: string;
+      dataUrl?: string;
+    }>
+  >([]);
   const [composerPreview, setComposerPreview] = useState<PreviewMediaItem | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [liveBrowser, setLiveBrowser] = useState<LiveBrowserState | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const dragCounterRef = useRef(0);
-  const attachDroppedFiles = async (fileList: FileList | File[]) => {
+
+  const classifyFileKind = (
+    name: string,
+    mime = ""
+  ): "sheet" | "doc" | "pdf" | "video" | "audio" | "code" | "markdown" | "file" => {
+    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    if (["xlsx", "xls", "xlsm", "ods", "csv", "tsv", "numbers"].includes(ext) || /spreadsheet|excel|csv/i.test(mime)) return "sheet";
+    if (["pdf"].includes(ext) || mime === "application/pdf") return "pdf";
+    if (["doc", "docx", "odt", "rtf", "pages"].includes(ext) || /wordprocessing|msword/i.test(mime)) return "doc";
+    if (["mp4", "webm", "mov", "mkv", "avi", "m4v"].includes(ext) || mime.startsWith("video/")) return "video";
+    if (["mp3", "wav", "m4a", "ogg", "flac", "aac", "opus"].includes(ext) || mime.startsWith("audio/")) return "audio";
+    if (["md", "mdx", "markdown", "txt", "log"].includes(ext)) return "markdown";
+    if (
+      [
+        "html", "htm", "css", "scss", "sass", "less", "js", "mjs", "cjs", "jsx",
+        "ts", "tsx", "py", "rs", "go", "java", "kt", "swift", "c", "cpp", "h",
+        "hpp", "cs", "php", "rb", "sh", "zsh", "bash", "sql", "json", "yml",
+        "yaml", "toml", "xml", "svg", "env", "ini", "graphql", "vue", "svelte",
+      ].includes(ext)
+    ) return "code";
+    return "file";
+  };
+
+  const formatBytesLabel = (bytes: number) =>
+    bytes >= 1024 * 1024
+      ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+  const attachDroppedFiles = async (fileList: FileList | File[], dtItems?: DataTransferItemList) => {
+    const nextChips: Array<{
+      id: string;
+      name: string;
+      kind: "sheet" | "doc" | "pdf" | "video" | "audio" | "code" | "markdown" | "folder" | "file";
+      sizeLabel: string;
+      path?: string;
+      textContent?: string;
+      dataUrl?: string;
+    }> = [];
+
+    // 1. Detect dropped folders via webkitGetAsEntry first
+    const folderNames = new Set<string>();
+    if (dtItems && dtItems.length > 0) {
+      for (let i = 0; i < dtItems.length; i++) {
+        const item = dtItems[i];
+        const entry = (item as DataTransferItem & { webkitGetAsEntry?: () => { isDirectory?: boolean; name?: string; fullPath?: string } | null }).webkitGetAsEntry?.();
+        if (entry?.isDirectory) {
+          const fname = entry.name || "Folder";
+          folderNames.add(fname);
+          const fObj = item.getAsFile() as (File & { path?: string }) | null;
+          nextChips.push({
+            id: uid(),
+            name: fname,
+            kind: "folder",
+            sizeLabel: "Folder",
+            path: fObj?.path || entry.fullPath || fname,
+          });
+        }
+      }
+    }
+
+    // 2. Process all files as clean UI chips (never dump raw binary bytes into the textarea!)
     const files = Array.from(fileList);
-    if (files.length === 0) return;
-    const textSnippets: string[] = [];
     for (const file of files) {
+      if (folderNames.has(file.name) && file.size === 0) continue;
       if (file.type.startsWith("image/")) {
         const dataUrl = await new Promise<string | null>((resolve) => {
           const reader = new FileReader();
@@ -429,27 +504,45 @@ export default function App() {
         if (dataUrl) setAttachedImages((prev) => [...prev, dataUrl]);
         continue;
       }
-      const isTextLike =
-        file.type.startsWith("text/") ||
-        /(json|javascript|typescript|xml|yaml|toml|markdown|csv|sql|shellscript|x-python)/i.test(file.type) ||
-        /\.(txt|md|json|js|jsx|ts|tsx|py|rs|go|java|c|cpp|h|css|scss|html|htm|php|sql|sh|yml|yaml|toml|env|csv|xml|svg|log)$/i.test(
-          file.name
-        );
-      if (isTextLike && file.size <= 512 * 1024) {
+
+      const kind = classifyFileKind(file.name, file.type);
+      const isPlainTextReadable =
+        (kind === "code" || kind === "markdown" || /\.csv$|\.tsv$/i.test(file.name)) &&
+        file.size <= 512 * 1024;
+      const nativePath = (file as File & { path?: string }).path;
+      let textContent: string | undefined;
+      if (isPlainTextReadable) {
         try {
-          const content = await file.text();
-          const clipped = content.length > 10000 ? `${content.slice(0, 10000)}\n…(truncated)` : content;
-          textSnippets.push(`File: ${file.name}\n\`\`\`\n${clipped}\n\`\`\``);
+          const raw = await file.text();
+          // Double-check against binary NUL bytes before keeping text
+          if (!raw.includes("\u0000")) {
+            textContent = raw.length > 10000 ? `${raw.slice(0, 10000)}\n…(truncated)` : raw;
+          }
         } catch {
-          textSnippets.push(`[Attached file: ${file.name}]`);
+          // ignore
         }
-      } else {
-        const mb = file.size >= 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-        textSnippets.push(`[Attached file: ${file.name} (${mb})]`);
       }
+      let dataUrl: string | undefined;
+      if ((kind === "video" || kind === "audio" || kind === "pdf") && file.size <= 12 * 1024 * 1024) {
+        dataUrl = await new Promise<string | null>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(file);
+        }) ?? undefined;
+      }
+      nextChips.push({
+        id: uid(),
+        name: file.name,
+        kind,
+        sizeLabel: formatBytesLabel(file.size),
+        path: nativePath || undefined,
+        textContent,
+        dataUrl,
+      });
     }
-    if (textSnippets.length > 0) {
-      setInput((prev) => `${prev ? `${prev}\n\n` : ""}${textSnippets.join("\n\n")}\n`);
+    if (nextChips.length > 0) {
+      setAttachedFiles((prev) => [...prev, ...nextChips]);
     }
     setView("chat");
     inputRef.current?.focus();
@@ -685,8 +778,15 @@ export default function App() {
       voice.stop();
       inputBeforeVoiceRef.current = null;
     }
-    const text = (preset ?? input).trim();
+    const rawText = (preset ?? input).trim();
     const images = preset !== undefined ? (presetImages ?? []) : [...attachedImages];
+    const filesSnap = preset !== undefined ? [] : [...attachedFiles];
+    const fileBlocks = filesSnap.map((f) => {
+      if (f.kind === "folder") return `[Attached folder: ${f.name}${f.path ? ` (${f.path})` : ""}]`;
+      if (f.textContent) return `File: ${f.name}${f.path ? ` (${f.path})` : ""}\n\`\`\`\n${f.textContent}\n\`\`\``;
+      return `[Attached ${f.kind}: ${f.name} (${f.sizeLabel})${f.path ? ` — path: ${f.path}` : ""}]`;
+    });
+    const text = [rawText, ...fileBlocks].filter(Boolean).join("\n\n");
     if (!text && images.length === 0) return;
 
     // Antigravity-style queueing: if a turn is already running, queue it cleanly
@@ -699,6 +799,7 @@ export default function App() {
       if (preset === undefined) {
         setInput("");
         setAttachedImages([]);
+        setAttachedFiles([]);
       }
       return;
     }
@@ -744,6 +845,7 @@ export default function App() {
 
     setInput("");
     setAttachedImages([]);
+    setAttachedFiles([]);
     setBusy(true);
     setThinkingStatus(`Waiting on ${activeModel.name}…`);
     setThinkingLogs([`[${new Date().toLocaleTimeString([], { hour12: false })}] Sent prompt to ${activeModel.name}`]);
@@ -1977,8 +2079,8 @@ export default function App() {
           e.preventDefault();
           dragCounterRef.current = 0;
           setDragActive(false);
-          if (e.dataTransfer?.files?.length) {
-            void attachDroppedFiles(e.dataTransfer.files);
+          if (e.dataTransfer?.files?.length || e.dataTransfer?.items?.length) {
+            void attachDroppedFiles(e.dataTransfer.files, e.dataTransfer.items);
           }
         }}
       >
@@ -2353,8 +2455,54 @@ export default function App() {
             {/* Minimal Floating Composer */}
             <div className="px-6 pb-5 pt-2">
               <div className="mx-auto max-w-3xl rounded-2xl border border-line bg-card/95 px-4 pb-2.5 pt-3 shadow-sm">
-                {attachedImages.length > 0 && (
+                {(attachedImages.length > 0 || attachedFiles.length > 0) && (
                   <div className="mb-2 flex flex-wrap gap-2">
+                    {attachedFiles.map((f) => {
+                      const iconEl =
+                        f.kind === "sheet" ? <FileSpreadsheet className="h-4 w-4 text-emerald-500" /> :
+                        f.kind === "pdf" ? <FileText className="h-4 w-4 text-red-500" /> :
+                        f.kind === "doc" ? <FileText className="h-4 w-4 text-blue-500" /> :
+                        f.kind === "video" ? <Film className="h-4 w-4 text-purple-500" /> :
+                        f.kind === "audio" ? <Music className="h-4 w-4 text-amber-500" /> :
+                        f.kind === "code" ? <FileCode2 className="h-4 w-4 text-sky-500" /> :
+                        f.kind === "folder" ? <Folder className="h-4 w-4 text-accent" /> :
+                        <FileText className="h-4 w-4 text-ink-muted" />;
+                      return (
+                        <div
+                          key={f.id}
+                          className="group relative flex max-w-[200px] items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px] shadow-sm"
+                          title={f.path || f.name}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (f.kind === "video" && f.dataUrl) {
+                                setComposerPreview({ kind: "video", url: f.dataUrl, label: f.name, filename: f.name });
+                              } else if (f.kind === "audio" && f.dataUrl) {
+                                setComposerPreview({ kind: "audio", url: f.dataUrl, label: f.name, filename: f.name });
+                              }
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <span className="shrink-0">{iconEl}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-ink-strong">{f.name}</span>
+                              <span className="block truncate text-[9px] text-ink-subtle">
+                                {f.kind === "folder" ? (f.path || "Folder") : f.sizeLabel}
+                              </span>
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAttachedFiles((prev) => prev.filter((x) => x.id !== f.id))}
+                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                            aria-label={`Remove ${f.name}`}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
                     {attachedImages.map((src, idx) => (
                       <div key={idx} className="group relative">
                         <button
@@ -3025,7 +3173,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void handleSend()}
-                      disabled={!input.trim() && attachedImages.length === 0}
+                      disabled={!input.trim() && attachedImages.length === 0 && attachedFiles.length === 0}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
                       title={busy ? "Queue message to send next" : "Send"}
                       aria-label={busy ? "Queue message" : "Send"}
