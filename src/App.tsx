@@ -35,6 +35,7 @@ import {
   SquarePen,
   TextSearch,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -402,6 +403,48 @@ export default function App() {
     inputRef.current?.focus();
   };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
+  const [dragActive, setDragActive] = useState(false);
+  const dragCounterRef = useRef(0);
+  const attachDroppedFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const textSnippets: string[] = [];
+    for (const file of files) {
+      if (file.type.startsWith("image/")) {
+        const dataUrl = await new Promise<string | null>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(file);
+        });
+        if (dataUrl) setAttachedImages((prev) => [...prev, dataUrl]);
+        continue;
+      }
+      const isTextLike =
+        file.type.startsWith("text/") ||
+        /(json|javascript|typescript|xml|yaml|toml|markdown|csv|sql|shellscript|x-python)/i.test(file.type) ||
+        /\.(txt|md|json|js|jsx|ts|tsx|py|rs|go|java|c|cpp|h|css|scss|html|htm|php|sql|sh|yml|yaml|toml|env|csv|xml|svg|log)$/i.test(
+          file.name
+        );
+      if (isTextLike && file.size <= 512 * 1024) {
+        try {
+          const content = await file.text();
+          const clipped = content.length > 10000 ? `${content.slice(0, 10000)}\n…(truncated)` : content;
+          textSnippets.push(`File: ${file.name}\n\`\`\`\n${clipped}\n\`\`\``);
+        } catch {
+          textSnippets.push(`[Attached file: ${file.name}]`);
+        }
+      } else {
+        const mb = file.size >= 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+        textSnippets.push(`[Attached file: ${file.name} (${mb})]`);
+      }
+    }
+    if (textSnippets.length > 0) {
+      setInput((prev) => `${prev ? `${prev}\n\n` : ""}${textSnippets.join("\n\n")}\n`);
+    }
+    setView("chat");
+    inputRef.current?.focus();
+  };
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 1024
@@ -1741,7 +1784,48 @@ export default function App() {
       </aside>
 
       {/* Main Column */}
-      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+      <main
+        className="relative flex min-w-0 flex-1 flex-col bg-canvas"
+        onDragEnter={(e) => {
+          if (!e.dataTransfer?.types?.includes("Files")) return;
+          e.preventDefault();
+          dragCounterRef.current += 1;
+          setDragActive(true);
+        }}
+        onDragOver={(e) => {
+          if (!e.dataTransfer?.types?.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDragLeave={() => {
+          if (dragCounterRef.current <= 0) return;
+          dragCounterRef.current -= 1;
+          if (dragCounterRef.current === 0) setDragActive(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          dragCounterRef.current = 0;
+          setDragActive(false);
+          if (e.dataTransfer?.files?.length) {
+            void attachDroppedFiles(e.dataTransfer.files);
+          }
+        }}
+      >
+        {dragActive && (
+          <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-black/30 backdrop-blur-[3px] lg:absolute">
+            <div className="flex flex-col items-center gap-2.5 rounded-3xl border-2 border-dashed border-accent bg-card/95 px-10 py-8 text-center shadow-2xl">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
+                <Upload className="h-6 w-6" />
+              </div>
+              <div className="text-sm font-semibold text-ink-strong">
+                Drop files to attach
+              </div>
+              <div className="text-xs text-ink-muted">
+                Images, code, text, documents, and videos supported
+              </div>
+            </div>
+          </div>
+        )}
         {/* Top Bar */}
         <header className="flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-sidebar/50 px-3">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -2401,33 +2485,15 @@ export default function App() {
                     <input
                       ref={fileInputRef}
                       type="file"
+                      multiple
                       accept="*/*"
                       className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
+                      onChange={(e) => {
+                        const files = e.target.files;
+                        if (files && files.length > 0) {
+                          void attachDroppedFiles(files);
+                        }
                         e.target.value = "";
-                        if (!file) return;
-                        if (file.type.startsWith("image/")) {
-                          const reader = new FileReader();
-                          reader.onload = () => {
-                            if (typeof reader.result === "string") {
-                              setAttachedImages((prev) => [...prev, reader.result as string]);
-                            }
-                          };
-                          reader.readAsDataURL(file);
-                          inputRef.current?.focus();
-                          return;
-                        }
-                        try {
-                          const text = await file.text();
-                          const snippet = text.length > 1500 ? `${text.slice(0, 1500)}\n…(truncated)` : text;
-                          setInput((prev) =>
-                            `${prev ? `${prev}\n\n` : ""}File: ${file.name}\n\`\`\`\n${snippet}\n\`\`\`\n`
-                          );
-                          inputRef.current?.focus();
-                        } catch {
-                          setInput((prev) => `${prev ? `${prev} ` : ""}@${file.name} `);
-                        }
                       }}
                     />
 
