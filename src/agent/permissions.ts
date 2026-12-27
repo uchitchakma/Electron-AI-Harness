@@ -1,6 +1,26 @@
-import type { AgentMode, PermissionEffect, PermissionRule } from "../types";
+import type { AgentMode, PermissionEffect, PermissionRule, ToolPermissions } from "../types";
 
+const FILE_READ_TOOLS = new Set(["list_dir", "glob", "grep", "read_file", "git_status", "git_diff"]);
+const FILE_WRITE_TOOLS = new Set(["write_file", "edit_file"]);
+const TERMINAL_TOOLS = new Set(["run_command", "start_background", "task_status", "kill_task"]);
+const WEB_TOOLS = new Set(["web_search", "fetch_url"]);
+const BROWSER_TOOLS = new Set(["browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_screenshot"]);
 const READ_TOOLS = new Set(["list_dir", "glob", "grep", "read_file", "git_status", "git_diff", "task_status", "browser_navigate", "browser_snapshot", "browser_screenshot", "web_search", "fetch_url"]);
+
+const STORAGE_SETTINGS = "eai_harness_settings_v2";
+
+function loadToolPermissions(): ToolPermissions {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_SETTINGS) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.toolPermissions) return parsed.toolPermissions as ToolPermissions;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { fileRead: true, fileWrite: true, terminal: true, web: true, browser: true, subagents: true };
+}
 
 const DANGEROUS_COMMAND_PATTERNS = [
   /\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~|\$HOME)/i,
@@ -45,10 +65,31 @@ export function evaluatePermission(
   name: string,
   args: Record<string, unknown>,
   mode: AgentMode,
-  customRules: PermissionRule[] = []
+  customRules: PermissionRule[] = [],
+  toolPermissions?: ToolPermissions
 ): PermissionDecision {
   if (mode === "chat") {
     return { effect: "deny", reason: "Tools are disabled in Chat mode." };
+  }
+
+  const perms = toolPermissions ?? loadToolPermissions();
+  if (FILE_READ_TOOLS.has(name) && perms.fileRead === false) {
+    return { effect: "deny", reason: "File Reading & Search is disabled in Settings → Permissions." };
+  }
+  if (FILE_WRITE_TOOLS.has(name) && perms.fileWrite === false) {
+    return { effect: "deny", reason: "File Writing & Editing is disabled in Settings → Permissions." };
+  }
+  if (TERMINAL_TOOLS.has(name) && perms.terminal === false) {
+    return { effect: "deny", reason: "Terminal & Shell Commands are disabled in Settings → Permissions." };
+  }
+  if (WEB_TOOLS.has(name) && perms.web === false) {
+    return { effect: "deny", reason: "Web & Internet Access is disabled in Settings → Permissions." };
+  }
+  if (BROWSER_TOOLS.has(name) && perms.browser === false) {
+    return { effect: "deny", reason: "Browser Automation (Playwright) is disabled in Settings → Permissions." };
+  }
+  if (name === "spawn_subagent" && perms.subagents === false) {
+    return { effect: "deny", reason: "Subagent Delegation is disabled in Settings → Permissions." };
   }
 
   const resource = extractResource(name, args);

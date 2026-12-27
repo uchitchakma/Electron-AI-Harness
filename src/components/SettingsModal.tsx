@@ -26,9 +26,11 @@ import {
   Palette,
 } from "lucide-react";
 import {
+  DEFAULT_TOOL_PERMISSIONS,
   THEME_PRESETS,
   type AppSettings,
   type ModelProfile,
+  type ToolPermissions,
   type ProviderKind,
   type ThemeMode,
 } from "../types";
@@ -1334,24 +1336,129 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {tab === "permissions" && (
-              <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
-                <div className="flex items-center justify-between px-4 py-3">
-                  <div>
-                    <div className="text-sm font-medium text-ink-strong">Execution Policy</div>
-                    <div className="text-xs text-ink-muted">
-                      Choose when the agent asks before running commands or editing files.
+              <div className="space-y-5">
+                <section className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Execution Policy</div>
+                      <div className="text-xs text-ink-muted">
+                        Choose when the agent asks before running commands or editing files.
+                      </div>
+                    </div>
+                    <Segmented
+                      value={settings.permissionLevel}
+                      onChange={(v) => onUpdateSettings({ permissionLevel: v })}
+                      options={[
+                        { value: "ask", label: "Ask" },
+                        { value: "balanced", label: "Balanced" },
+                        { value: "turbo", label: "Turbo" },
+                      ]}
+                    />
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <h3 className="px-1 text-xs font-semibold text-ink-strong">Tool Access (Live Enforced)</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    {(
+                      [
+                        {
+                          key: "fileRead",
+                          label: "File Reading & Search",
+                          desc: "Allow list_dir, glob, grep, read_file, git_status, and git_diff.",
+                        },
+                        {
+                          key: "fileWrite",
+                          label: "File Writing & Editing",
+                          desc: "Allow write_file and edit_file inside your active workspace.",
+                        },
+                        {
+                          key: "terminal",
+                          label: "Terminal & Shell Commands",
+                          desc: "Allow run_command, start_background, task_status, and kill_task.",
+                        },
+                        {
+                          key: "web",
+                          label: "Web & Internet Access",
+                          desc: "Allow web_search and fetch_url for live docs and facts.",
+                        },
+                        {
+                          key: "browser",
+                          label: "Browser Automation (Playwright)",
+                          desc: "Allow browser_navigate, snapshot, click, type, and screenshot.",
+                        },
+                        {
+                          key: "subagents",
+                          label: "Subagent Delegation",
+                          desc: "Allow spawn_subagent to run focused child agent tasks.",
+                        },
+                      ] as Array<{ key: keyof ToolPermissions; label: string; desc: string }>
+                    ).map((item) => {
+                      const perms = settings.toolPermissions ?? DEFAULT_TOOL_PERMISSIONS;
+                      const enabled = perms[item.key] !== false;
+                      return (
+                        <div key={item.key} className="flex items-center justify-between gap-3 px-4 py-3">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-ink-strong">{item.label}</div>
+                            <div className="text-xs text-ink-muted">{item.desc}</div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            aria-label={`Toggle ${item.label}`}
+                            onClick={() =>
+                              onUpdateSettings({
+                                toolPermissions: { ...perms, [item.key]: !enabled },
+                              })
+                            }
+                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                              enabled ? "bg-accent" : "bg-line"
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                enabled ? "translate-x-[18px]" : "translate-x-[3px]"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="space-y-2">
+                  <h3 className="px-1 text-xs font-semibold text-ink-strong">System OS Permissions</h3>
+                  <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-ink-strong">macOS Full Disk Access</div>
+                        <div className="text-xs text-ink-muted">
+                          Optional — only needed if the agent reads Desktop, Documents, or Downloads outside your project folder.
+                        </div>
+                      </div>
+                      <a
+                        href="x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+                        className="shrink-0 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent"
+                      >
+                        Open macOS Settings →
+                      </a>
+                    </div>
+                    <div className="px-4 py-3">
+                      <div className="text-sm font-medium text-ink-strong">Windows SmartScreen / Firewall</div>
+                      <div className="text-xs text-ink-muted">
+                        Unsigned indie builds may prompt Windows SmartScreen once on first launch — click <strong>More info → Run anyway</strong>. Local file &amp; terminal tools need no extra admin rights.
+                      </div>
+                    </div>
+                    <div className="px-4 py-3">
+                      <div className="text-sm font-medium text-ink-strong">Built-in Safety Guardrails</div>
+                      <div className="mt-1 text-xs text-ink-muted">
+                        Destructive commands (<code className="font-mono text-ink-strong">rm -rf /</code>, <code className="font-mono text-ink-strong">sudo</code>, <code className="font-mono text-ink-strong">git push --force</code>, <code className="font-mono text-ink-strong">git reset --hard</code>, <code className="font-mono text-ink-strong">mkfs</code>, <code className="font-mono text-ink-strong">dd if=</code>) are automatically blocked or flagged for approval.
+                      </div>
                     </div>
                   </div>
-                  <Segmented
-                    value={settings.permissionLevel}
-                    onChange={(v) => onUpdateSettings({ permissionLevel: v })}
-                    options={[
-                      { value: "ask", label: "Ask" },
-                      { value: "balanced", label: "Balanced" },
-                      { value: "turbo", label: "Turbo" },
-                    ]}
-                  />
-                </div>
+                </section>
               </div>
             )}
 

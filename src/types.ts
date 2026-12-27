@@ -85,6 +85,24 @@ export interface ThemePreset {
   accentFg: string;
 }
 
+export interface ToolPermissions {
+  fileRead: boolean;
+  fileWrite: boolean;
+  terminal: boolean;
+  web: boolean;
+  browser: boolean;
+  subagents: boolean;
+}
+
+export const DEFAULT_TOOL_PERMISSIONS: ToolPermissions = {
+  fileRead: true,
+  fileWrite: true,
+  terminal: true,
+  web: true,
+  browser: true,
+  subagents: true,
+};
+
 export interface AppSettings {
   layout: InterfaceLayout;
   queueMode: "queue" | "immediate";
@@ -103,6 +121,7 @@ export interface AppSettings {
   customAccent: string;
   geminiApiKey: string;
   permissionLevel: "ask" | "balanced" | "turbo";
+  toolPermissions?: ToolPermissions;
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
@@ -186,6 +205,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customAccent: "",
   geminiApiKey: "",
   permissionLevel: "turbo",
+  toolPermissions: DEFAULT_TOOL_PERMISSIONS,
 };
 
 export const BUNDLED_MODEL: ModelProfile = {
