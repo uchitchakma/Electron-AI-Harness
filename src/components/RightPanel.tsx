@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ExternalLink,
   FileCode2,
   FileDiff,
@@ -58,6 +61,91 @@ const DEFAULT_WIDTH = 340;
 const DEFAULT_BROWSER_URL = "https://ucdreams.com/electron-ai/playground/";
 
 const SKILL_CATEGORIES: SkillCategory[] = ["Design & UX", "Architecture & Code", "Workflow"];
+
+interface ReviewFileItem {
+  path: string;
+  name: string;
+  dir: string;
+  status: string; // M, A, D, ??, etc.
+  diffLines: string[];
+  additions: number;
+  deletions: number;
+}
+
+function fileBadge(name: string): { label: string; color: string } {
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  switch (ext) {
+    case "ts":
+      return { label: "TS", color: "text-sky-400" };
+    case "tsx":
+      return { label: "TSX", color: "text-sky-400" };
+    case "js":
+    case "mjs":
+    case "cjs":
+      return { label: "JS", color: "text-amber-400" };
+    case "jsx":
+      return { label: "JSX", color: "text-amber-400" };
+    case "py":
+      return { label: "PY", color: "text-emerald-400" };
+    case "rs":
+      return { label: "RS", color: "text-orange-400" };
+    case "json":
+      return { label: "{}", color: "text-amber-300" };
+    case "md":
+      return { label: "M↓", color: "text-blue-400" };
+    case "css":
+      return { label: "#", color: "text-purple-400" };
+    case "html":
+      return { label: "<>", color: "text-orange-400" };
+    default:
+      return { label: "F", color: "text-ink-muted" };
+  }
+}
+
+function parseReviewFiles(statusText: string, diffText: string): ReviewFileItem[] {
+  const diffMap = new Map<string, string[]>();
+  let currentPath = "";
+  for (const line of diffText.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const match = line.match(/b\/(.+)$/);
+      currentPath = match ? match[1].trim() : "";
+      if (currentPath && !diffMap.has(currentPath)) diffMap.set(currentPath, []);
+    } else if (currentPath) {
+      diffMap.get(currentPath)!.push(line);
+    }
+  }
+
+  const byPath = new Map<string, ReviewFileItem>();
+  const ensure = (p: string, status: string) => {
+    const clean = p.replace(/^"+|"+$/g, "").trim();
+    if (!clean) return;
+    if (!byPath.has(clean)) {
+      const parts = clean.split("/");
+      const name = parts.pop() || clean;
+      const dir = parts.join("/");
+      const rawLines = diffMap.get(clean) ?? [];
+      let additions = 0;
+      let deletions = 0;
+      for (const l of rawLines) {
+        if (l.startsWith("+") && !l.startsWith("+++")) additions++;
+        else if (l.startsWith("-") && !l.startsWith("---")) deletions++;
+      }
+      byPath.set(clean, { path: clean, name, dir, status, diffLines: rawLines, additions, deletions });
+    }
+  };
+
+  for (const line of statusText.split("\n")) {
+    if (!line.trim() || line.startsWith("##")) continue;
+    const status = line.slice(0, 2).trim() || "M";
+    const rest = line.slice(3).trim();
+    const filePath = rest.includes(" -> ") ? rest.split(" -> ").pop()!.trim() : rest;
+    ensure(filePath, status);
+  }
+  for (const p of diffMap.keys()) {
+    ensure(p, "M");
+  }
+  return Array.from(byPath.values());
+}
 
 function tabIcon(kind: TabKind, className = "h-3.5 w-3.5") {
   switch (kind) {
@@ -125,6 +213,8 @@ export const RightPanel: React.FC<{
   const [reviewStatus, setReviewStatus] = useState<string>("");
   const [reviewDiff, setReviewDiff] = useState<string>("");
   const [reviewError, setReviewError] = useState<string>("");
+  const [reviewQuery, setReviewQuery] = useState<string>("");
+  const [expandedReviewPaths, setExpandedReviewPaths] = useState<Record<string, boolean>>({});
 
   // Real Open File browser state
   const [fileDir, setFileDir] = useState<string>(".");
@@ -706,67 +796,150 @@ export const RightPanel: React.FC<{
           </div>
         ) : (
           <div className="flex flex-1 flex-col overflow-hidden">
-            {activeTab.kind === "review" && (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-2 text-[11px]">
-                  <span className="font-medium text-ink-strong">Git Review</span>
-                  <button
-                    type="button"
-                    onClick={() => void loadReview()}
-                    disabled={reviewLoading}
-                    className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-[10px] text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3 w-3 ${reviewLoading ? "animate-spin" : ""}`} />
-                    <span>Refresh</span>
-                  </button>
-                </div>
-                <div className="flex-1 space-y-3 overflow-y-auto p-3 text-[11px]">
-                  {reviewError ? (
-                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-red-400">
-                      {reviewError}
+            {activeTab.kind === "review" && (() => {
+              const allFiles = parseReviewFiles(reviewStatus, reviewDiff);
+              const q = reviewQuery.trim().toLowerCase();
+              const files = q
+                ? allFiles.filter(
+                    (f) => f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q)
+                  )
+                : allFiles;
+              const allExpanded = files.length > 0 && files.every((f) => expandedReviewPaths[f.path]);
+
+              return (
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  {/* Antigravity-style Review toolbar */}
+                  <div className="flex items-center gap-1.5 border-b border-line/70 px-2.5 py-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-line/70 bg-card/70 px-2 py-1">
+                      <Search className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <input
+                        value={reviewQuery}
+                        onChange={(e) => setReviewQuery(e.target.value)}
+                        placeholder={`Filter ${allFiles.length} changed…`}
+                        className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                      />
                     </div>
-                  ) : reviewLoading ? (
-                    <div className="text-ink-muted">Loading git status &amp; diff…</div>
-                  ) : (
-                    <>
-                      <div>
-                        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-                          Status
-                        </div>
-                        <pre className="whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-card/70 p-2.5 font-mono text-[10px] text-ink">
-                          {reviewStatus.trim() || "Working tree clean — no changes yet."}
-                        </pre>
-                      </div>
-                      {reviewDiff.trim() && (
-                        <div>
-                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-                            Diff
-                          </div>
-                          <div className="overflow-x-auto rounded-lg border border-line/70 bg-card/70 p-2 font-mono text-[10px] leading-relaxed">
-                            {reviewDiff.split("\n").map((line, i) => {
-                              const cls = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")
-                                ? "font-semibold text-ink-strong"
-                                : line.startsWith("@@")
-                                  ? "text-accent"
-                                  : line.startsWith("+")
-                                    ? "bg-emerald-500/10 text-emerald-400"
-                                    : line.startsWith("-")
-                                      ? "bg-red-500/10 text-red-400"
-                                      : "text-ink-muted";
-                              return (
-                                <div key={i} className={`whitespace-pre ${cls}`}>
-                                  {line || " "}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: Record<string, boolean> = {};
+                        if (!allExpanded) {
+                          for (const f of files) next[f.path] = true;
+                        }
+                        setExpandedReviewPaths(next);
+                      }}
+                      disabled={files.length === 0}
+                      className="rounded-md border border-line/70 bg-card p-1 text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-40"
+                      title={allExpanded ? "Collapse all files" : "Expand all files"}
+                    >
+                      {allExpanded ? (
+                        <ChevronsDownUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronsUpDown className="h-3.5 w-3.5" />
                       )}
-                    </>
-                  )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void loadReview()}
+                      disabled={reviewLoading}
+                      className="rounded-md border border-line/70 bg-card p-1 text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-50"
+                      title="Refresh changed files"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${reviewLoading ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
+
+                  {/* Per-file accordion list */}
+                  <div className="flex-1 overflow-y-auto divide-y divide-line/60">
+                    {reviewError ? (
+                      <div className="m-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-400">
+                        {reviewError}
+                      </div>
+                    ) : reviewLoading ? (
+                      <div className="p-4 text-[11px] text-ink-muted">Loading changed files…</div>
+                    ) : files.length === 0 ? (
+                      <div className="p-5 text-center text-[11px] text-ink-muted">
+                        Working tree clean — no changed files to review.
+                      </div>
+                    ) : (
+                      files.map((file) => {
+                        const isOpen = Boolean(expandedReviewPaths[file.path]);
+                        const badge = fileBadge(file.name);
+                        return (
+                          <div key={file.path} className="bg-canvas/40">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReviewPaths((prev) => ({
+                                  ...prev,
+                                  [file.path]: !prev[file.path],
+                                }))
+                              }
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left transition hover:bg-hover/60"
+                            >
+                              <span className={`w-6 shrink-0 font-mono text-[10px] font-bold ${badge.color}`}>
+                                {badge.label}
+                              </span>
+                              <span className="shrink-0 text-[11px] font-semibold text-ink-strong">
+                                {file.name}
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-[10px] text-ink-subtle" title={file.path}>
+                                {file.dir}
+                              </span>
+                              {(file.additions > 0 || file.deletions > 0) ? (
+                                <span className="shrink-0 font-mono text-[9px]">
+                                  {file.additions > 0 && <span className="text-emerald-400">+{file.additions}</span>}
+                                  {file.additions > 0 && file.deletions > 0 && " "}
+                                  {file.deletions > 0 && <span className="text-red-400">-{file.deletions}</span>}
+                                </span>
+                              ) : (
+                                <span className="shrink-0 rounded bg-hover px-1 font-mono text-[9px] text-ink-muted">
+                                  {file.status}
+                                </span>
+                              )}
+                              {isOpen ? (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+                              )}
+                            </button>
+
+                            {isOpen && (
+                              <div className="border-t border-line/50 bg-card/70">
+                                {file.diffLines.length === 0 ? (
+                                  <div className="px-3 py-2.5 text-center text-[10px] text-ink-subtle">
+                                    Diff contents are not available ({file.status === "??" ? "untracked file" : "binary or no unstaged diff"}).
+                                  </div>
+                                ) : (
+                                  <div className="overflow-x-auto p-2 font-mono text-[10px] leading-relaxed">
+                                    {file.diffLines
+                                      .filter((l) => !l.startsWith("index ") && !l.startsWith("+++") && !l.startsWith("---"))
+                                      .map((line, i) => {
+                                        const cls = line.startsWith("@@")
+                                          ? "text-accent"
+                                          : line.startsWith("+")
+                                            ? "bg-emerald-500/10 text-emerald-400"
+                                            : line.startsWith("-")
+                                              ? "bg-red-500/10 text-red-400"
+                                              : "text-ink-muted";
+                                        return (
+                                          <div key={i} className={`whitespace-pre ${cls}`}>
+                                            {line || " "}
+                                          </div>
+                                        );
+                                      })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {activeTab.kind === "file" && (
               <div className="flex flex-1 flex-col overflow-hidden">
