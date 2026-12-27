@@ -61,7 +61,7 @@ import { MessageRow } from "./components/MessageRow";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
 import { AutomationsView } from "./components/AutomationsView";
-import { RightPanel } from "./components/RightPanel";
+import { RightPanel, type LiveBrowserState } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
 import { MediaPreviewModal, type PreviewMediaItem } from "./components/MediaPreviewModal";
@@ -411,6 +411,7 @@ export default function App() {
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [composerPreview, setComposerPreview] = useState<PreviewMediaItem | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [liveBrowser, setLiveBrowser] = useState<LiveBrowserState | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const dragCounterRef = useRef(0);
   const attachDroppedFiles = async (fileList: FileList | File[]) => {
@@ -797,6 +798,28 @@ export default function App() {
                 ? `Tool ${latest.name} returned error`
                 : `Completed ${latest.name} (${latest.duration_ms}ms)`
             );
+            if (!latest.is_error && latest.name.startsWith("browser_")) {
+              setInspectorOpen(true);
+              if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                setSidebarOpen(false);
+              }
+              void fetch("/api/browser/frame")
+                .then((r) => r.json())
+                .then((frame) => {
+                  if (frame?.ok) {
+                    setLiveBrowser({
+                      url: frame.url || "",
+                      title: frame.title || "",
+                      screenshot: frame.screenshot,
+                      action: latest.name,
+                      updatedAt: Date.now(),
+                    });
+                  }
+                })
+                .catch(() => {
+                  // ignore frame fetch errors
+                });
+            }
           }
           const draft: Message = {
             id: streamId,
@@ -3031,6 +3054,8 @@ export default function App() {
         installedPluginsCount={installedPlugins.length}
         mode={mode}
         onOpenPlugins={() => setView("plugins")}
+        liveBrowser={liveBrowser}
+        onLiveBrowserUpdate={setLiveBrowser}
       />
 
       {editingProjectId && (() => {

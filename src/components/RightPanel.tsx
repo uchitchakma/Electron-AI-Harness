@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   ChevronRight,
+  ExternalLink,
   FileCode2,
   FileDiff,
   Globe,
@@ -9,6 +10,7 @@ import {
   MessageSquarePlus,
   Plus,
   Puzzle,
+  RefreshCw,
   Search,
   Wrench,
   Terminal,
@@ -26,12 +28,21 @@ import type { AgentMode, Message, ModelProfile } from "../types";
 export type RightTab = "home" | "review" | "file" | "terminal" | "browser" | "side" | "skills";
 type TabKind = Exclude<RightTab, "home">;
 
+export interface LiveBrowserState {
+  url: string;
+  title?: string;
+  screenshot?: string;
+  action?: string;
+  updatedAt: number;
+}
+
 interface PanelTab {
   id: string;
   kind: TabKind;
   title: string;
   url?: string;
   committedUrl?: string;
+  liveMode?: boolean;
   termLines?: Array<{ cmd: string; output: string; isError?: boolean }>;
   termInput?: string;
   termBusy?: boolean;
@@ -73,7 +84,19 @@ export const RightPanel: React.FC<{
   installedPluginsCount: number;
   mode: AgentMode;
   onOpenPlugins: () => void;
-}> = ({ open = true, onClose, activeModel, workspacePath, installedPluginsCount, mode, onOpenPlugins }) => {
+  liveBrowser?: LiveBrowserState | null;
+  onLiveBrowserUpdate?: (state: LiveBrowserState) => void;
+}> = ({
+  open = true,
+  onClose,
+  activeModel,
+  workspacePath,
+  installedPluginsCount,
+  mode,
+  onOpenPlugins,
+  liveBrowser,
+  onLiveBrowserUpdate,
+}) => {
   const [tabs, setTabs] = useState<PanelTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("home");
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -94,6 +117,81 @@ export const RightPanel: React.FC<{
   });
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; startWidth: number }>({ x: 0, startWidth: DEFAULT_WIDTH });
+  const [liveBusy, setLiveBusy] = useState(false);
+  const lastLiveTsRef = useRef<number>(0);
+
+  // Auto-open or focus a Browser tab whenever the AI agent drives Playwright
+  useEffect(() => {
+    if (!liveBrowser || liveBrowser.updatedAt === lastLiveTsRef.current) return;
+    lastLiveTsRef.current = liveBrowser.updatedAt;
+    setTabs((prev) => {
+      const existing = prev.find((t) => t.kind === "browser" && t.liveMode) ?? prev.find((t) => t.kind === "browser");
+      if (existing) {
+        setActiveTabId(existing.id);
+        return prev.map((t) =>
+          t.id === existing.id
+            ? {
+                ...t,
+                liveMode: true,
+                title: liveBrowser.title ? liveBrowser.title.slice(0, 18) : t.title,
+                url: liveBrowser.url || t.url,
+                committedUrl: liveBrowser.url || t.committedUrl,
+              }
+            : t
+        );
+      }
+      const created: PanelTab = {
+        id: uid(),
+        kind: "browser",
+        title: liveBrowser.title ? liveBrowser.title.slice(0, 18) : "Agent Browser",
+        url: liveBrowser.url || DEFAULT_BROWSER_URL,
+        committedUrl: liveBrowser.url || DEFAULT_BROWSER_URL,
+        liveMode: true,
+      };
+      setActiveTabId(created.id);
+      return [...prev, created];
+    });
+  }, [liveBrowser]);
+
+  const refreshLiveBrowserFrame = async (action = "refresh") => {
+    setLiveBusy(true);
+    try {
+      const res = await fetch("/api/browser/frame");
+      const data = await res.json();
+      if (data?.ok && onLiveBrowserUpdate) {
+        onLiveBrowserUpdate({
+          url: data.url || "",
+          title: data.title || "",
+          screenshot: data.screenshot,
+          action,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
+  const navigateLiveBrowser = async (rawUrl: string) => {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    setLiveBusy(true);
+    try {
+      await fetch("/api/agent/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "browser_navigate",
+          args: { url: normalized },
+          workspacePath,
+        }),
+      });
+      await refreshLiveBrowserFrame("browser_navigate");
+    } catch {
+      setLiveBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!plusMenuOpen) return;
@@ -574,27 +672,112 @@ export const RightPanel: React.FC<{
                     if (!raw) return;
                     const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
                     updateTab(activeTab.id, { url: normalized, committedUrl: normalized });
+                    if (activeTab.liveMode) {
+                      void navigateLiveBrowser(normalized);
+                    }
                   }}
                   className="flex items-center gap-1.5 border-b border-line/70 p-2"
                 >
                   <input
                     value={activeTab.url ?? ""}
                     onChange={(e) => updateTab(activeTab.id, { url: e.target.value })}
-                    className="flex-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
                     placeholder="https://..."
                   />
                   <button
                     type="submit"
-                    className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent"
+                    disabled={liveBusy}
+                    className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-50"
                   >
                     Go
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextLive = !activeTab.liveMode;
+                      updateTab(activeTab.id, { liveMode: nextLive });
+                      if (nextLive && !liveBrowser?.screenshot) {
+                        const raw = (activeTab.committedUrl || activeTab.url || DEFAULT_BROWSER_URL).trim();
+                        void navigateLiveBrowser(raw);
+                      }
+                    }}
+                    className={`rounded-lg border px-2 py-1 text-[10px] font-medium transition ${
+                      activeTab.liveMode
+                        ? "border-accent bg-accent-soft text-accent"
+                        : "border-line bg-card text-ink-muted hover:text-ink-strong"
+                    }`}
+                    title={
+                      activeTab.liveMode
+                        ? "Showing live Chromium (works on Google, YouTube, etc.). Click for iframe mode."
+                        : "Switch to live Chromium mode (works on sites that block iframes)"
+                    }
+                  >
+                    {activeTab.liveMode ? "Live" : "Iframe"}
+                  </button>
                 </form>
-                <iframe
-                  src={activeTab.committedUrl ?? DEFAULT_BROWSER_URL}
-                  title={activeTab.title}
-                  className="flex-1 border-0 bg-white"
-                />
+
+                {activeTab.liveMode ? (
+                  <div className="flex flex-1 flex-col overflow-hidden bg-canvas">
+                    <div className="flex items-center justify-between gap-2 border-b border-line/60 bg-sidebar/50 px-2.5 py-1.5 text-[10px] text-ink-muted">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                        <span className="truncate font-medium text-ink-strong">
+                          {liveBusy
+                            ? "Loading…"
+                            : liveBrowser?.action
+                              ? `Agent · ${liveBrowser.action}`
+                              : "Live Chromium"}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void refreshLiveBrowserFrame("refresh")}
+                          className="rounded p-1 hover:bg-hover hover:text-ink-strong"
+                          title="Refresh live screenshot"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${liveBusy ? "animate-spin" : ""}`} />
+                        </button>
+                        {(liveBrowser?.url || activeTab.committedUrl) && (
+                          <a
+                            href={liveBrowser?.url || activeTab.committedUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded p-1 hover:bg-hover hover:text-ink-strong"
+                            title="Open in system browser"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-1 items-start justify-center overflow-auto bg-[#111]/5 p-1">
+                      {liveBrowser?.screenshot ? (
+                        <img
+                          src={liveBrowser.screenshot}
+                          alt={liveBrowser.title || "Live agent browser"}
+                          className="w-full rounded border border-line/60 object-contain shadow-sm"
+                        />
+                      ) : (
+                        <div className="flex h-full flex-col items-center justify-center px-4 text-center text-[11px] text-ink-muted">
+                          <Globe className="mb-2 h-6 w-6 text-ink-subtle" />
+                          <p>
+                            {liveBusy
+                              ? "Opening page in Chromium…"
+                              : "Ask the AI to open a site or press Go above."}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <iframe
+                    src={activeTab.committedUrl ?? DEFAULT_BROWSER_URL}
+                    title={activeTab.title}
+                    className="flex-1 border-0 bg-white"
+                  />
+                )}
               </div>
             )}
 

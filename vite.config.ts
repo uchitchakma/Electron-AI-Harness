@@ -767,6 +767,39 @@ function localAgentPlugin(): Plugin {
         });
       });
 
+      // Live Playwright browser frame snapshot for the inbuilt Right Panel browser
+      server.middlewares.use("/api/browser/frame", (_req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        if (!pwPage || pwPage.isClosed?.()) {
+          res.end(JSON.stringify({ ok: false, active: false }));
+          return;
+        }
+        Promise.all([
+          pwPage.screenshot({ type: "jpeg", quality: 68 }),
+          pwPage.title().catch(() => ""),
+        ])
+          .then(([buf, title]) => {
+            res.end(
+              JSON.stringify({
+                ok: true,
+                active: true,
+                url: pwPage.url(),
+                title: title || "",
+                screenshot: `data:image/jpeg;base64,${(buf as Buffer).toString("base64")}`,
+              })
+            );
+          })
+          .catch((err) => {
+            res.end(
+              JSON.stringify({
+                ok: false,
+                active: false,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            );
+          });
+      });
+
       // Live MCP JSON-RPC 2.0 HTTP / Streamable HTTP proxy (no CORS issues)
       server.middlewares.use("/api/mcp/call", (req: any, res: any) => {
         res.setHeader("Content-Type", "application/json");
