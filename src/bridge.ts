@@ -404,10 +404,10 @@ export async function sendTurn(params: {
         body: JSON.stringify({
           prompt,
           n_predict: 1024,
-          temperature: 0.65,
+          temperature: 0.2,
           top_k: 40,
-          top_p: 0.92,
-          repeat_penalty: 1.15,
+          top_p: 0.9,
+          repeat_penalty: 1.1,
           repeat_last_n: 64,
           cache_prompt: true,
           stream: streamToUi,
