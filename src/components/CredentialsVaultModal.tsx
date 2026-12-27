@@ -37,14 +37,16 @@ export function saveVaultCredentials(items: VaultCredential[]): void {
 
 export function buildVaultSummaryForPrompt(): string {
   const items = loadVaultCredentials();
-  if (items.length === 0) return "";
+  if (items.length === 0) {
+    return `\n\nCredentials Vault: Electron AI Harness includes a built-in local Credentials Vault (top-bar Key icon or + Add Context → Credentials Vault) where the user can safely store SSH hosts/key paths, FTP logins, WordPress App Passwords, API keys, and passwords. No credentials are saved yet — when you need one, tell the user to add it in the Credentials Vault (never ask them to paste raw secrets into chat).`;
+  }
   const lines = items.map(
     (c) =>
       `- ${c.label} (type: ${c.kind}${c.host ? `, host: ${c.host}` : ""}${
         c.username ? `, user: ${c.username}` : ""
       })`
   );
-  return `\n\nSaved Credentials Vault (user has stored these safely; ask to use or reference them by label — never echo raw secrets back to the user):\n${lines.join("\n")}`;
+  return `\n\nCredentials Vault (built into Electron AI Harness — top-bar Key icon or + Add Context → Credentials Vault). Saved entries (never echo raw secrets back to the user):\n${lines.join("\n")}`;
 }
 
 export const CredentialsVaultModal: React.FC<{
