@@ -193,7 +193,7 @@ impl ModelProvider for LocalGgufProvider {
                 "-n",
                 "512",
                 "--temp",
-                "0.65",
+                "0.25",
                 "--repeat-penalty",
                 "1.15",
                 "--repeat-last-n",
