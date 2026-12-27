@@ -326,11 +326,15 @@ export const RightPanel: React.FC<{
     <>
       {dragging && <div className="fixed inset-0 z-50 cursor-col-resize select-none" />}
       <aside
-        style={{ width: `${width}px` }}
-        className={`fixed inset-y-0 right-0 z-40 flex max-w-[92vw] shrink-0 flex-col border-l border-line/80 bg-canvas shadow-2xl transition-all duration-300 ease-out lg:static lg:z-auto lg:max-w-none lg:shadow-none ${
+        style={{ ["--rp-w" as string]: `${width}px` }}
+        className={`fixed inset-y-0 right-0 z-40 flex max-w-[92vw] shrink-0 flex-col overflow-hidden border-l border-line/80 bg-canvas shadow-2xl ${
+          dragging
+            ? "transition-none"
+            : "transition-[transform,width,opacity] duration-300 ease-out"
+        } lg:static lg:z-auto lg:max-w-none lg:shadow-none ${
           open
-            ? "translate-x-0 opacity-100"
-            : "translate-x-full opacity-0 pointer-events-none lg:hidden"
+            ? "w-[var(--rp-w)] translate-x-0 opacity-100"
+            : "w-[var(--rp-w)] translate-x-full opacity-0 pointer-events-none lg:w-0 lg:translate-x-4 lg:border-l-0"
         }`}
       >
         {onClose && (
