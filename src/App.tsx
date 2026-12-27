@@ -14,6 +14,7 @@ import {
   HardDrive,
   LayoutGrid,
   Mic,
+  MicOff,
   MoreVertical,
   PanelLeft,
   PanelRight,
@@ -53,6 +54,7 @@ import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
 import { OnboardingModal } from "./components/OnboardingModal";
+import { useVoiceInput } from "./hooks/useVoiceInput";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
@@ -221,6 +223,38 @@ export default function App() {
   const [view, setView] = useState<MainView>("chat");
   const [mode, setMode] = useState<AgentMode>("turbo");
   const [input, setInput] = useState("");
+  const inputBeforeVoiceRef = useRef<string | null>(null);
+  const voice = useVoiceInput({
+    onFinalText: (chunk) => {
+      setInput((prev) => {
+        const trimmed = prev.trimEnd();
+        return trimmed ? `${trimmed} ${chunk}` : chunk;
+      });
+    },
+  });
+  const formatVoiceTime = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+  const handleToggleVoice = () => {
+    if (voice.listening) {
+      voice.stop();
+      inputBeforeVoiceRef.current = null;
+      inputRef.current?.focus();
+    } else {
+      inputBeforeVoiceRef.current = input;
+      voice.start();
+    }
+  };
+  const handleCancelVoice = () => {
+    voice.stop();
+    if (inputBeforeVoiceRef.current !== null) {
+      setInput(inputBeforeVoiceRef.current);
+      inputBeforeVoiceRef.current = null;
+    }
+    inputRef.current?.focus();
+  };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -391,6 +425,10 @@ export default function App() {
   };
 
   const handleSend = async (preset?: string) => {
+    if (voice.listening) {
+      voice.stop();
+      inputBeforeVoiceRef.current = null;
+    }
     const text = (preset ?? input).trim();
     const images = preset ? [] : [...attachedImages];
     if ((!text && images.length === 0) || busy) return;
@@ -1065,6 +1103,60 @@ export default function App() {
                     ))}
                   </div>
                 )}
+                {voice.listening && (
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="relative flex h-2.5 w-2.5 shrink-0">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-75" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
+                      </span>
+                      <div className="flex h-4 items-center gap-0.5 shrink-0" aria-hidden="true">
+                        {voice.levels.map((lvl, idx) => (
+                          <span
+                            key={idx}
+                            className="w-0.5 rounded-full bg-rose-500 transition-[height] duration-75"
+                            style={{ height: `${Math.round(lvl * 16)}px` }}
+                          />
+                        ))}
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] font-medium text-rose-500">
+                        {formatVoiceTime(voice.elapsedSec)}
+                      </span>
+                      <span className="min-w-0 truncate text-xs text-ink-muted">
+                        {voice.interimText || "Listening… speak now"}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleCancelVoice}
+                        className="rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleVoice}
+                        className="rounded-lg bg-rose-500 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm transition hover:bg-rose-600"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {voice.error && !voice.listening && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-ink-strong">
+                    <span>{voice.error}</span>
+                    <button
+                      type="button"
+                      onClick={voice.clearError}
+                      className="shrink-0 rounded p-0.5 text-ink-muted hover:text-ink-strong"
+                      aria-label="Dismiss voice error"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
                 <textarea
                   ref={inputRef}
                   rows={1}
@@ -1334,10 +1426,21 @@ export default function App() {
 
                     <button
                       type="button"
-                      className="rounded-lg p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
-                      aria-label="Voice input"
+                      onClick={handleToggleVoice}
+                      className={`relative rounded-lg p-1.5 transition ${
+                        voice.listening
+                          ? "bg-rose-500/15 text-rose-500 ring-1 ring-rose-500/40 hover:bg-rose-500/25"
+                          : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                      }`}
+                      title={voice.listening ? "Stop voice input" : "Voice input (click to speak)"}
+                      aria-label={voice.listening ? "Stop voice input" : "Start voice input"}
+                      aria-pressed={voice.listening}
                     >
-                      <Mic className="h-4 w-4" />
+                      {voice.listening ? (
+                        <MicOff className="h-4 w-4" />
+                      ) : (
+                        <Mic className="h-4 w-4" />
+                      )}
                     </button>
 
                     <button
