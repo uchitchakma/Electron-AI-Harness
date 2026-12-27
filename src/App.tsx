@@ -173,6 +173,10 @@ export default function App() {
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectPath, setNewProjectPath] = useState("");
   const [openConvMenuId, setOpenConvMenuId] = useState<string | null>(null);
+  const [openProjMenuId, setOpenProjMenuId] = useState<string | null>(null);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
+  const [editProjectName, setEditProjectName] = useState("");
+  const [editProjectPath, setEditProjectPath] = useState("");
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
@@ -653,7 +657,11 @@ export default function App() {
     }
   };
 
-  const activeProjects = projects.filter((p) => !p.deleted);
+  const activeProjects = [...projects.filter((p) => !p.deleted)].sort((a, b) => {
+    if (a.pinned && !b.pinned) return -1;
+    if (!a.pinned && b.pinned) return 1;
+    return 0;
+  });
   const deletedProjects = projects.filter((p) => p.deleted);
   const archivedConvs = conversations.filter((c) => c.archived && !c.deleted);
   const deletedConvs = conversations.filter((c) => c.deleted);
@@ -718,13 +726,21 @@ export default function App() {
     setOpenConvMenuId(null);
   };
 
+  const togglePinProject = (projId: string) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projId ? { ...p, pinned: !p.pinned } : p))
+    );
+    setOpenProjMenuId(null);
+  };
+
   const softDeleteProject = (projId: string) => {
     const target = projects.find((p) => p.id === projId);
     if (!target || target.id === "public") return;
     setProjects((prev) =>
-      prev.map((p) => (p.id === projId ? { ...p, deleted: true } : p))
+      prev.map((p) => (p.id === projId ? { ...p, deleted: true, pinned: false } : p))
     );
     if (workspacePath === target.path) setWorkspacePath("public");
+    setOpenProjMenuId(null);
   };
 
   const restoreProject = (projId: string) => {
@@ -966,10 +982,11 @@ export default function App() {
                     return false;
                   });
                   const expanded = expandedProjects[proj.id] ?? isPublic;
+                  const projMenuOpen = openProjMenuId === proj.id;
                   return (
                     <div key={proj.id} className="space-y-0.5">
                       <div
-                        className={`group flex w-full items-center gap-1 rounded-lg px-1.5 py-1.5 text-[13px] transition ${
+                        className={`group relative flex w-full items-center gap-1 rounded-lg px-1.5 py-1.5 text-[13px] transition ${
                           proj.path === workspacePath
                             ? "bg-hover font-medium text-ink-strong"
                             : "text-ink hover:bg-hover/70 hover:text-ink-strong"
@@ -994,33 +1011,98 @@ export default function App() {
                           )}
                           <Folder className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                           <span className="truncate">{proj.name}</span>
+                          {proj.pinned && (
+                            <Pin className="h-2.5 w-2.5 shrink-0 text-accent" />
+                          )}
                         </button>
-                        {!isPublic && (
+                        <div
+                          className={`shrink-0 items-center gap-0.5 ${
+                            projMenuOpen ? "flex" : "flex opacity-60 group-hover:opacity-100"
+                          }`}
+                        >
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              softDeleteProject(proj.id);
+                              setOpenProjMenuId(projMenuOpen ? null : proj.id);
                             }}
-                            title={`Move ${proj.name} to Deleted`}
-                            aria-label={`Delete project ${proj.name}`}
-                            className="hidden shrink-0 rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-red-500 group-hover:inline-flex"
+                            title="Project options"
+                            aria-label={`Project options for ${proj.name}`}
+                            className={`rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-ink-strong ${
+                              projMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                            }`}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <MoreVertical className="h-3.5 w-3.5" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleNewChat(proj.path);
+                            }}
+                            title={`New conversation in ${proj.name}`}
+                            aria-label={`New conversation in ${proj.name}`}
+                            className="rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-ink-strong"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {projMenuOpen && (
+                          <>
+                            <div
+                              className="fixed inset-0 z-40"
+                              onClick={() => setOpenProjMenuId(null)}
+                            />
+                            <div className="absolute right-0 top-8 z-50 w-48 rounded-xl border border-line bg-card p-1 shadow-xl">
+                              <button
+                                type="button"
+                                onClick={() => togglePinProject(proj.id)}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                              >
+                                <Pin className="h-3.5 w-3.5 text-ink-muted" />
+                                {proj.pinned ? "Unpin Project" : "Pin Project"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(proj.name);
+                                  setOpenProjMenuId(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                              >
+                                <Copy className="h-3.5 w-3.5 text-ink-muted" />
+                                Copy Project Name
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditProjectName(proj.name);
+                                  setEditProjectPath(proj.path);
+                                  setEditingProjectId(proj.id);
+                                  setOpenProjMenuId(null);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                              >
+                                <Settings className="h-3.5 w-3.5 text-ink-muted" />
+                                Project Settings
+                              </button>
+                              {!isPublic && (
+                                <>
+                                  <div className="my-1 border-t border-line" />
+                                  <button
+                                    type="button"
+                                    onClick={() => softDeleteProject(proj.id)}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-red-500 hover:bg-hover"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Delete Project
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </>
                         )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleNewChat(proj.path);
-                          }}
-                          title={`New conversation in ${proj.name}`}
-                          aria-label={`New conversation in ${proj.name}`}
-                          className="shrink-0 rounded p-0.5 text-ink-subtle opacity-70 transition hover:bg-card hover:text-ink-strong group-hover:opacity-100"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
                       </div>
 
                       {expanded && (
@@ -1262,115 +1344,28 @@ export default function App() {
                   );
                 })()}
 
-                {/* Deleted (project-like expandable folder) */}
-                {(() => {
-                  const expanded = Boolean(expandedProjects["__deleted__"]);
-                  const totalDeleted = deletedProjects.length + deletedConvs.length;
-                  return (
-                    <div className="space-y-0.5">
-                      <div className="group/delroot flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[13px] text-ink-muted transition hover:bg-hover/70 hover:text-ink-strong">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedProjects((prev) => ({
-                              ...prev,
-                              __deleted__: !expanded,
-                            }))
-                          }
-                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                        >
-                          {expanded ? (
-                            <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
-                          ) : (
-                            <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
-                          )}
-                          <Trash2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                          <span className="flex-1 truncate">Deleted</span>
-                          {totalDeleted > 0 && (
-                            <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-subtle">
-                              {totalDeleted}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                      {expanded && (
-                        <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
-                          {totalDeleted === 0 ? (
-                            <p className="px-2 py-1 text-[11px] text-ink-subtle">
-                              Trash is empty
-                            </p>
-                          ) : (
-                            <>
-                              {deletedProjects.map((p) => (
-                                <div
-                                  key={p.id}
-                                  className="group/delp flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-ink transition hover:bg-hover/70"
-                                >
-                                  <Folder className="h-3 w-3 shrink-0 text-ink-subtle" />
-                                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => restoreProject(p.id)}
-                                    title="Restore project"
-                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/delp:inline-flex"
-                                  >
-                                    <RotateCcw className="h-3 w-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => deleteProjectForever(p.id)}
-                                    title="Delete forever"
-                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-red-500 group-hover/delp:inline-flex"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </div>
-                              ))}
-                              {deletedConvs.map((c) => (
-                                <div
-                                  key={c.id}
-                                  className="group/delc flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-ink transition hover:bg-hover/70"
-                                >
-                                  <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => restoreConv(c.id)}
-                                    title="Restore chat"
-                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/delc:inline-flex"
-                                  >
-                                    <RotateCcw className="h-3 w-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => deleteConvForever(c.id)}
-                                    title="Delete forever"
-                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-red-500 group-hover/delc:inline-flex"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </div>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => setDeletedModalOpen(true)}
-                                className="w-full rounded-lg px-2 py-1 text-left text-[10px] font-medium text-red-500 hover:bg-hover"
-                              >
-                                Manage / Empty Trash…
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
               </div>
               )}
             </section>
           </div>
 
-          {/* Bottom Settings */}
-          <div className="mt-2 border-t border-line/70 pt-2">
+          {/* Bottom Bin + Settings */}
+          <div className="mt-2 space-y-0.5 border-t border-line/70 pt-2">
+            <button
+              type="button"
+              onClick={() => setDeletedModalOpen(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
+            >
+              <span className="flex items-center gap-2">
+                <Trash2 className="h-4 w-4 text-ink-muted" />
+                <span>Bin</span>
+              </span>
+              {deletedProjects.length + deletedConvs.length > 0 && (
+                <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-muted">
+                  {deletedProjects.length + deletedConvs.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => openSettings("general")}
@@ -1997,6 +1992,97 @@ export default function App() {
         mode={mode}
         onOpenPlugins={() => setView("plugins")}
       />
+
+      {editingProjectId && (() => {
+        const target = projects.find((p) => p.id === editingProjectId);
+        if (!target) return null;
+        return (
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+            onClick={() => setEditingProjectId(null)}
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const nextName = editProjectName.trim() || target.name;
+                const nextPath = editProjectPath.trim() || target.path;
+                setProjects((prev) =>
+                  prev.map((p) =>
+                    p.id === target.id ? { ...p, name: nextName, path: nextPath } : p
+                  )
+                );
+                if (workspacePath === target.path) setWorkspacePath(nextPath);
+                if (nextPath !== target.path) {
+                  setConversations((prev) =>
+                    prev.map((c) =>
+                      c.projectPath === target.path ? { ...c, projectPath: nextPath } : c
+                    )
+                  );
+                }
+                setEditingProjectId(null);
+              }}
+              className="w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-base font-semibold text-ink-strong">Project Settings</h4>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Rename or change the linked folder for this project.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingProjectId(null)}
+                  className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink-strong">
+                    Project Name
+                  </label>
+                  <input
+                    autoFocus
+                    value={editProjectName}
+                    onChange={(e) => setEditProjectName(e.target.value)}
+                    disabled={target.id === "public"}
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-ink-strong">
+                    Project Folder
+                  </label>
+                  <input
+                    value={editProjectPath}
+                    onChange={(e) => setEditProjectPath(e.target.value)}
+                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong focus:border-accent focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingProjectId(null)}
+                  className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg"
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {renamingConvId && (
         <div
