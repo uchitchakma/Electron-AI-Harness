@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   Briefcase,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -1321,31 +1322,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               </div>
                             </div>
                             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={loadingProvider === prov.id}
-                                onClick={() => void handleLoadProviderModels(prov, "free")}
-                                className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
-                              >
-                                {loadingProvider === prov.id ? "Loading…" : "Load Free"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={loadingProvider === prov.id}
-                                onClick={() => void handleLoadProviderModels(prov, "top")}
-                                className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
-                              >
-                                Top 12
-                              </button>
-                              <button
-                                type="button"
-                                disabled={loadingProvider === prov.id}
-                                onClick={() => void handleLoadProviderModels(prov, "all")}
-                                className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
-                                title="Import every model exposed by this provider"
-                              >
-                                All Models
-                              </button>
+                              <div className="relative">
+                                <select
+                                  aria-label={`Load models for ${prov.name}`}
+                                  disabled={loadingProvider === prov.id}
+                                  value=""
+                                  onChange={(e) => {
+                                    const mode = e.target.value as "free" | "top" | "all" | "";
+                                    if (!mode) return;
+                                    void handleLoadProviderModels(prov, mode);
+                                  }}
+                                  className="h-[26px] cursor-pointer appearance-none rounded-lg border border-transparent bg-accent pl-2.5 pr-6 text-[11px] font-medium text-accent-fg transition hover:opacity-90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                                >
+                                  <option value="" disabled className="bg-card text-ink-strong">
+                                    {loadingProvider === prov.id ? "Loading…" : "Load models"}
+                                  </option>
+                                  <option value="free" className="bg-card text-ink-strong">
+                                    Load Free
+                                  </option>
+                                  <option value="top" className="bg-card text-ink-strong">
+                                    Top 12
+                                  </option>
+                                  <option value="all" className="bg-card text-ink-strong">
+                                    All Models
+                                  </option>
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-accent-fg/80" />
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => openEditProviderModal(prov)}

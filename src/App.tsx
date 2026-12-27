@@ -629,6 +629,25 @@ export default function App() {
   }, []);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
+  const [collapsedProviders, setCollapsedProviders] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("eai_harness_collapsed_providers_v1");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const toggleProviderCollapsed = (provider: string) => {
+    setCollapsedProviders((prev) => {
+      const next = { ...prev, [provider]: !prev[provider] };
+      try {
+        localStorage.setItem("eai_harness_collapsed_providers_v1", JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -3499,15 +3518,32 @@ export default function App() {
                             <p className="px-2.5 py-4 text-center text-xs text-ink-subtle">
                               No models match "{modelSearch}".
                             </p>
-                          ) : groups.map((group, gi) => (
+                          ) : groups.map((group, gi) => {
+                            const isCollapsed = !q && !!collapsedProviders[group.provider];
+                            return (
                             <div
                               key={group.provider}
                               className={gi > 0 ? "mt-1.5 border-t border-line/60 pt-1.5" : ""}
                             >
-                              <div className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-                                {group.provider}
-                              </div>
-                              {group.items.map((m) => (
+                              <button
+                                type="button"
+                                onClick={() => toggleProviderCollapsed(group.provider)}
+                                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wider text-ink-subtle transition hover:bg-hover hover:text-ink-strong"
+                                aria-expanded={!isCollapsed}
+                              >
+                                <span className="flex min-w-0 items-center gap-1">
+                                  {isCollapsed ? (
+                                    <ChevronRight className="h-3 w-3 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3 shrink-0" />
+                                  )}
+                                  <span className="truncate">{group.provider}</span>
+                                </span>
+                                <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[9px] font-medium tabular-nums text-ink-muted">
+                                  {group.items.length}
+                                </span>
+                              </button>
+                              {!isCollapsed && group.items.map((m) => (
                                 <button
                                   key={m.id}
                                   type="button"
@@ -3540,7 +3576,8 @@ export default function App() {
                                 </button>
                               ))}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                         <div className="my-1 border-t border-line" />
                         <button
