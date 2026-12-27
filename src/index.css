@@ -19,6 +19,12 @@
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
   html,
   body,
   #root {
@@ -30,6 +36,22 @@
     color: var(--fg);
     font-size: var(--font-size-base);
   }
+}
+
+/* Tailwind v3 cannot apply /opacity to raw hex CSS vars, so previously
+   border-line/60..80 fell back to #e5e7eb (bright white on dark themes).
+   Map them cleanly to the active theme's --border color with real translucency. */
+.border-line\/60 {
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+.border-line\/70 {
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+.border-line\/80 {
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+.divide-line > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--border);
 }
 
 ::-webkit-scrollbar {
