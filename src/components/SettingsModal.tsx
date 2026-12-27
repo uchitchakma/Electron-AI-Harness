@@ -26,7 +26,6 @@ import {
   Palette,
 } from "lucide-react";
 import {
-  MODEL_PRESETS,
   THEME_PRESETS,
   type AppSettings,
   type ModelProfile,
@@ -1252,37 +1251,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setName("OpenCode Free");
-                            setKind("open_ai_compat");
-                            setBaseUrl("https://opencode.ai/zen/v1");
-                            setModelId("deepseek-v4.1-flash-free");
-                            setFetchStatus(null);
-                          }}
-                          className="rounded-lg border border-accent/40 bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent hover:opacity-90"
-                        >
-                          OpenCode
-                        </button>
-                        {MODEL_PRESETS.map((preset) => (
-                          <button
-                            key={preset.name}
-                            type="button"
-                            onClick={() => {
-                              setName(preset.name);
-                              setKind(preset.kind);
-                              setModelPath(preset.model_path ?? "models/");
-                              setBaseUrl(preset.base_url ?? "");
-                              setModelId(preset.model_id ?? "");
-                            }}
-                            className="rounded-lg border border-line bg-canvas px-2 py-1 text-[11px] text-ink-muted hover:text-ink-strong"
-                          >
-                            {preset.name.split(" ")[0]}
-                          </button>
-                        ))}
                       </div>
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <input
