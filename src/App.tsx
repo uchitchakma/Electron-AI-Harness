@@ -575,6 +575,16 @@ export default function App() {
   }, [automations]);
 
   useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const maxH = 220;
+    const nextH = Math.min(el.scrollHeight, maxH);
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > maxH ? "auto" : "hidden";
+  }, [input]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeConv?.messages.length, busy]);
 
@@ -2286,7 +2296,7 @@ export default function App() {
                     }
                   }}
                   placeholder="Ask anything, paste a screenshot, @ to mention, / for actions"
-                  className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                  className="max-h-[220px] min-h-[24px] w-full resize-none bg-transparent text-[14px] leading-relaxed text-ink-strong placeholder:text-ink-subtle focus:outline-none"
                 />
 
                 <div className="mt-2.5 flex items-center justify-between gap-2">
