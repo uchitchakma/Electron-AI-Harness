@@ -7,13 +7,13 @@ interface ElectronLogoProps {
 }
 
 /**
- * Vector logo mark for Electron AI: rounded square in brand color (#C5453E)
- * with a centered white negative/minus bar representing the electron charge.
+ * Vector logo mark for Electron AI: rounded square following the active theme's
+ * accent color (`var(--accent)`) with a centered negative/minus bar (`var(--accent-fg)`).
  */
 export const ElectronLogo: React.FC<ElectronLogoProps> = ({
   className = "h-10 w-10",
-  bgColor = "#C5453E",
-  fgColor = "#FFFFFF",
+  bgColor = "var(--accent)",
+  fgColor = "var(--accent-fg)",
 }) => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
