@@ -221,12 +221,24 @@ export const RightPanel: React.FC<{
   const wheelTimerRef = useRef<number | null>(null);
   const wheelDeltaRef = useRef<number>(0);
 
+  const [nativeError, setNativeError] = useState<string>("");
+
   const tauriInvoke = async <T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T | null> => {
     try {
-      const api = (window as unknown as { __TAURI__?: { core?: { invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R> } } }).__TAURI__?.core?.invoke;
-      if (!api) return null;
+      const w = window as unknown as {
+        __TAURI__?: { core?: { invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R> } };
+        __TAURI_INTERNALS__?: { invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R> };
+      };
+      const api = w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke;
+      if (!api) {
+        if (cmd === "browser_open") setNativeError("Tauri IPC bridge unavailable");
+        return null;
+      }
       return await api<T>(cmd, args);
-    } catch {
+    } catch (err) {
+      if (cmd === "browser_open") {
+        setNativeError(err instanceof Error ? err.message : String(err));
+      }
       return null;
     }
   };
@@ -482,6 +494,7 @@ export const RightPanel: React.FC<{
       });
     };
     const r = el.getBoundingClientRect();
+    setNativeError("");
     void tauriInvoke("browser_open", {
       url: /^https?:\/\//i.test(nativeUrl) ? nativeUrl : `https://${nativeUrl}`,
       x: Math.round(r.left),
@@ -1624,8 +1637,8 @@ export const RightPanel: React.FC<{
 
                 {isTauriRuntime() ? (
                   <div ref={nativeSlotRef} className="relative flex-1 bg-canvas">
-                    <div className="flex h-full items-center justify-center text-[11px] text-ink-subtle">
-                      Native OS WebView active
+                    <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center text-[11px] text-ink-subtle">
+                      <span>{nativeError ? `Browser error: ${nativeError}` : "Loading native OS WebView…"}</span>
                     </div>
                   </div>
                 ) : activeTab.liveMode ? (
