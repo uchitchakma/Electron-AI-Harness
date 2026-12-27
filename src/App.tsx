@@ -65,7 +65,7 @@ import { relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
-import { AutomationsView, getDueSlotKey } from "./components/AutomationsView";
+import { AutomationsView, formatScheduleSummary, getDueSlotKey } from "./components/AutomationsView";
 import { RightPanel, type LiveBrowserState } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
@@ -1113,10 +1113,65 @@ export default function App() {
         },
       });
 
+      // Parse any <automation_create>{...}</automation_create> tags emitted by the assistant
+      let finalContent =
+        controller.signal.aborted && lastPartial ? lastPartial : reply.content;
+      const createdAutoNotes: string[] = [];
+      finalContent = finalContent.replace(
+        /<automation_create>\s*([\s\S]*?)\s*<\/automation_create>/gi,
+        (_full, rawJson) => {
+          try {
+            const parsed = JSON.parse(String(rawJson).trim()) as Partial<AutomationItem>;
+            const name = String(parsed.name ?? "").trim();
+            const prompt = String(parsed.prompt ?? "").trim();
+            if (!name || !prompt) return "";
+            const freq =
+              parsed.frequency === "weekly" || parsed.frequency === "interval"
+                ? parsed.frequency
+                : "daily";
+            const dailyTimes =
+              freq === "daily" && Array.isArray(parsed.dailyTimes) && parsed.dailyTimes.length > 0
+                ? parsed.dailyTimes.map((t) => String(t).trim()).filter(Boolean)
+                : freq === "daily"
+                  ? ["09:00"]
+                  : undefined;
+            const draft: Omit<AutomationItem, "id" | "lastRun" | "runs"> = {
+              name,
+              prompt,
+              enabled: parsed.enabled !== false,
+              frequency: freq,
+              dailyTimes,
+              weeklyDay: freq === "weekly" ? Number(parsed.weeklyDay ?? 5) : undefined,
+              weeklyTime: freq === "weekly" ? String(parsed.weeklyTime || "17:00") : undefined,
+              intervalMinutes:
+                freq === "interval" ? Math.max(1, Number(parsed.intervalMinutes ?? 60)) : undefined,
+              runMode: parsed.runMode === "same_chat" ? "same_chat" : "new_chat",
+              modelId: activeModel.id,
+              schedule: "",
+            };
+            draft.schedule = formatScheduleSummary(draft);
+            const item: AutomationItem = {
+              id: uid(),
+              ...draft,
+              lastRun: "Never",
+              runs: [],
+            };
+            setAutomations((prev) => [item, ...prev]);
+            createdAutoNotes.push(`> Created automation **${item.name}** (${item.schedule}) — live in **Automations**.`);
+            return "";
+          } catch {
+            return "";
+          }
+        }
+      );
+      if (createdAutoNotes.length > 0) {
+        finalContent = [finalContent.trim(), ...createdAutoNotes].filter(Boolean).join("\n\n");
+      }
+
       const finalReply: Message =
         controller.signal.aborted && lastPartial
-          ? { ...reply, id: streamId, content: lastPartial }
-          : reply;
+          ? { ...reply, id: streamId, content: finalContent }
+          : { ...reply, content: finalContent };
 
       setConversations((prev) =>
         prev.map((c) =>
