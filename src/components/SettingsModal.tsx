@@ -240,6 +240,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKey, setApiKey] = useState("");
   const [fetchingFree, setFetchingFree] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string | null>(null);
+  const [addModelModalOpen, setAddModelModalOpen] = useState(false);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_PROVIDER_KEYS);
@@ -515,6 +516,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setName("");
     setModelId("");
     setApiKey("");
+    setAddModelModalOpen(false);
   };
 
   const handleLoadFreeModels = async () => {
@@ -1108,7 +1110,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <section className="space-y-4">
-                  <h3 className="text-xs font-semibold text-ink-strong">Connected Models</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-ink-strong">Connected Models</h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFetchStatus(null);
+                        setAddModelModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg shadow-sm transition hover:opacity-90"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Model
+                    </button>
+                  </div>
                   {(() => {
                     const labelFor = (m: ModelProfile) => {
                       if (m.bundled || m.kind === "local_gguf") return "Built-in";
@@ -1217,119 +1232,136 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   })()}
                 </section>
 
-                <form
-                  onSubmit={handleAddModel}
-                  className="space-y-3 rounded-xl border border-line bg-card/60 p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-ink-strong">Add a model / Provider</h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setName("OpenCode Free");
-                          setKind("open_ai_compat");
-                          setBaseUrl("https://opencode.ai/zen/v1");
-                          setModelId("deepseek-v4.1-flash-free");
-                          setFetchStatus(null);
-                        }}
-                        className="rounded-lg border border-accent/40 bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent hover:opacity-90"
-                      >
-                        OpenCode
-                      </button>
-                      {MODEL_PRESETS.map((preset) => (
+                {addModelModalOpen && (
+                  <div
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+                    onClick={() => setAddModelModalOpen(false)}
+                  >
+                    <form
+                      onSubmit={handleAddModel}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-lg space-y-3 rounded-2xl border border-line bg-canvas p-5 shadow-2xl"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-line pb-3">
+                        <h3 className="text-sm font-semibold text-ink-strong">Add Model</h3>
                         <button
-                          key={preset.name}
+                          type="button"
+                          onClick={() => setAddModelModalOpen(false)}
+                          className="rounded-full border border-line bg-card p-1 text-ink-muted transition hover:text-ink-strong"
+                          aria-label="Close add model modal"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
                           type="button"
                           onClick={() => {
-                            setName(preset.name);
-                            setKind(preset.kind);
-                            setModelPath(preset.model_path ?? "models/");
-                            setBaseUrl(preset.base_url ?? "");
-                            setModelId(preset.model_id ?? "");
+                            setName("OpenCode Free");
+                            setKind("open_ai_compat");
+                            setBaseUrl("https://opencode.ai/zen/v1");
+                            setModelId("deepseek-v4.1-flash-free");
+                            setFetchStatus(null);
                           }}
-                          className="rounded-lg border border-line bg-canvas px-2 py-1 text-[11px] text-ink-muted hover:text-ink-strong"
+                          className="rounded-lg border border-accent/40 bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent hover:opacity-90"
                         >
-                          {preset.name.split(" ")[0]}
+                          OpenCode
                         </button>
-                      ))}
-                    </div>
+                        {MODEL_PRESETS.map((preset) => (
+                          <button
+                            key={preset.name}
+                            type="button"
+                            onClick={() => {
+                              setName(preset.name);
+                              setKind(preset.kind);
+                              setModelPath(preset.model_path ?? "models/");
+                              setBaseUrl(preset.base_url ?? "");
+                              setModelId(preset.model_id ?? "");
+                            }}
+                            className="rounded-lg border border-line bg-canvas px-2 py-1 text-[11px] text-ink-muted hover:text-ink-strong"
+                          >
+                            {preset.name.split(" ")[0]}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder="Display name"
+                          className="rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
+                          required
+                          autoFocus
+                        />
+                        <select
+                          value={kind}
+                          onChange={(e) => setKind(e.target.value as ProviderKind)}
+                          className="rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
+                        >
+                          <option value="open_ai_compat">OpenAI-compatible API</option>
+                          <option value="local_gguf">Local GGUF (llama.cpp)</option>
+                        </select>
+                      </div>
+                      {kind === "local_gguf" && (
+                        <input
+                          type="text"
+                          value={modelPath}
+                          onChange={(e) => setModelPath(e.target.value)}
+                          placeholder="Path to .gguf weights"
+                          className="w-full rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                      )}
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          value={baseUrl}
+                          onChange={(e) => setBaseUrl(e.target.value)}
+                          placeholder={kind === "local_gguf" ? "Optional llama-server URL" : "Base URL"}
+                          className="rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                        <input
+                          type="text"
+                          value={modelId}
+                          onChange={(e) => setModelId(e.target.value)}
+                          placeholder="Model ID"
+                          className="rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                      </div>
+                      {kind === "open_ai_compat" && (
+                        <input
+                          type="password"
+                          value={apiKey}
+                          onChange={(e) => setApiKey(e.target.value)}
+                          placeholder="API key (optional for Ollama / LM Studio)"
+                          className="w-full rounded-lg border border-line bg-card px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                        {kind === "open_ai_compat" && (
+                          <button
+                            type="button"
+                            disabled={fetchingFree}
+                            onClick={() => void handleLoadFreeModels()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-card px-3.5 py-2 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent disabled:opacity-50"
+                          >
+                            {fetchingFree ? "Loading…" : "Load Free Models"}
+                          </button>
+                        )}
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Model
+                        </button>
+                      </div>
+                      {fetchStatus && (
+                        <p className="text-[11px] text-ink-muted">{fetchStatus}</p>
+                      )}
+                    </form>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Display name"
-                      className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
-                      required
-                    />
-                    <select
-                      value={kind}
-                      onChange={(e) => setKind(e.target.value as ProviderKind)}
-                      className="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong outline-none focus:border-accent"
-                    >
-                      <option value="open_ai_compat">OpenAI-compatible API</option>
-                      <option value="local_gguf">Local GGUF (llama.cpp)</option>
-                    </select>
-                  </div>
-                  {kind === "local_gguf" && (
-                    <input
-                      type="text"
-                      value={modelPath}
-                      onChange={(e) => setModelPath(e.target.value)}
-                      placeholder="Path to .gguf weights"
-                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                    />
-                  )}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={baseUrl}
-                      onChange={(e) => setBaseUrl(e.target.value)}
-                      placeholder={kind === "local_gguf" ? "Optional llama-server URL" : "Base URL"}
-                      className="rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                    />
-                    <input
-                      type="text"
-                      value={modelId}
-                      onChange={(e) => setModelId(e.target.value)}
-                      placeholder="Model ID"
-                      className="rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                    />
-                  </div>
-                  {kind === "open_ai_compat" && (
-                    <input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder="API key (optional for Ollama / LM Studio)"
-                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                    />
-                  )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-fg transition hover:opacity-90"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add model
-                    </button>
-                    {kind === "open_ai_compat" && (
-                      <button
-                        type="button"
-                        disabled={fetchingFree}
-                        onClick={() => void handleLoadFreeModels()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-canvas px-3.5 py-2 text-xs font-medium text-ink-strong transition hover:border-accent hover:text-accent disabled:opacity-50"
-                      >
-                        {fetchingFree ? "Loading…" : "Load Free Models"}
-                      </button>
-                    )}
-                  </div>
-                  {fetchStatus && (
-                    <p className="text-[11px] text-ink-muted">{fetchStatus}</p>
-                  )}
-                </form>
+                )}
               </>
             )}
 
