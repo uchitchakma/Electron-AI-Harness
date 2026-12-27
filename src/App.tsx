@@ -268,6 +268,20 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(
     () => typeof window === "undefined" || window.innerWidth >= 1024
   );
+
+  // Auto-close both drawers whenever viewport crosses from desktop to mobile width
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        setSidebarOpen(false);
+        setInspectorOpen(false);
+      }
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
