@@ -8,6 +8,8 @@ import {
   ExternalLink,
   FileCode2,
   FileDiff,
+  Folder,
+  FolderOpen,
   Globe,
   Home,
   MessageSquarePlus,
@@ -216,9 +218,10 @@ export const RightPanel: React.FC<{
   const [reviewQuery, setReviewQuery] = useState<string>("");
   const [expandedReviewPaths, setExpandedReviewPaths] = useState<Record<string, boolean>>({});
 
-  // Real Open File browser state
-  const [fileDir, setFileDir] = useState<string>(".");
-  const [fileEntries, setFileEntries] = useState<Array<{ name: string; isDir: boolean; raw: string }>>([]);
+  // Real Open File browser state (expandable tree + filter + preview)
+  const [fileFilter, setFileFilter] = useState<string>("");
+  const [dirCache, setDirCache] = useState<Record<string, Array<{ name: string; path: string; isDir: boolean }>>>({});
+  const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({ ".": true });
   const [fileLoading, setFileLoading] = useState(false);
   const [fileError, setFileError] = useState<string>("");
   const [previewPath, setPreviewPath] = useState<string | null>(null);
@@ -259,13 +262,10 @@ export const RightPanel: React.FC<{
   const loadDirectory = async (dir: string) => {
     setFileLoading(true);
     setFileError("");
-    setPreviewPath(null);
-    setFileDir(dir);
     try {
       const res = await callPanelTool("list_dir", { path: dir });
       if (res.is_error) {
         setFileError(res.output || "Could not list directory.");
-        setFileEntries([]);
       } else {
         const lines = (res.output || "")
           .split("\n")
@@ -276,10 +276,11 @@ export const RightPanel: React.FC<{
           const clean = line.replace(/^\[dir\]\s*/i, "").replace(/^d\s+/i, "");
           const isDir = /^\[dir\]/i.test(line) || line.endsWith("/");
           const name = clean.replace(/\/$/, "").trim();
-          return { name, isDir, raw: line };
+          const path = dir === "." ? name : `${dir}/${name}`;
+          return { name, path, isDir };
         });
         parsed.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-        setFileEntries(parsed);
+        setDirCache((prev) => ({ ...prev, [dir]: parsed }));
       }
     } catch (e) {
       setFileError(e instanceof Error ? e.message : String(e));
@@ -288,16 +289,23 @@ export const RightPanel: React.FC<{
     }
   };
 
-  const openFilePreview = async (name: string) => {
-    const full = fileDir === "." ? name : `${fileDir}/${name}`;
+  const toggleDir = (dirPath: string) => {
+    const nextOpen = !expandedDirs[dirPath];
+    setExpandedDirs((prev) => ({ ...prev, [dirPath]: nextOpen }));
+    if (nextOpen && !dirCache[dirPath]) {
+      void loadDirectory(dirPath);
+    }
+  };
+
+  const openFilePreview = async (fullPath: string) => {
     setFileLoading(true);
     setFileError("");
     try {
-      const res = await callPanelTool("read_file", { path: full });
+      const res = await callPanelTool("read_file", { path: fullPath });
       if (res.is_error) {
         setFileError(res.output || "Could not read file.");
       } else {
-        setPreviewPath(full);
+        setPreviewPath(fullPath);
         setPreviewContent(res.output || "");
       }
     } catch (e) {
@@ -941,89 +949,174 @@ export const RightPanel: React.FC<{
               );
             })()}
 
-            {activeTab.kind === "file" && (
-              <div className="flex flex-1 flex-col overflow-hidden">
-                <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-2 text-[11px]">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    {previewPath ? (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPath(null)}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
-                      >
-                        ← Files
-                      </button>
-                    ) : fileDir !== "." ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const parent = fileDir.includes("/")
-                            ? fileDir.slice(0, fileDir.lastIndexOf("/"))
-                            : ".";
-                          void loadDirectory(parent || ".");
-                        }}
-                        className="rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
-                      >
-                        ↑ Up
-                      </button>
-                    ) : null}
-                    <span className="truncate font-mono text-[10px] text-ink-strong" title={previewPath || fileDir}>
-                      {previewPath || fileDir}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => (previewPath ? void openFilePreview(previewPath.split("/").pop() || previewPath) : void loadDirectory(fileDir))}
-                    disabled={fileLoading}
-                    className="shrink-0 rounded-md border border-line bg-card p-1 text-ink-muted hover:border-accent hover:text-ink-strong disabled:opacity-50"
-                    title="Refresh"
-                  >
-                    <RefreshCw className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`} />
-                  </button>
-                </div>
+            {activeTab.kind === "file" && (() => {
+              const q = fileFilter.trim().toLowerCase();
+              const rootLabel = workspacePath === "." ? "public" : workspacePath.split("/").pop() || workspacePath;
+              const isWide = width >= 540;
 
-                <div className="flex-1 overflow-auto p-2">
-                  {fileError ? (
-                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-[11px] text-red-400">
-                      {fileError}
-                    </div>
-                  ) : fileLoading ? (
-                    <div className="p-2 text-[11px] text-ink-muted">Loading…</div>
-                  ) : previewPath ? (
-                    <pre className="whitespace-pre-wrap break-words rounded-lg border border-line/70 bg-card/70 p-2.5 font-mono text-[10px] leading-relaxed text-ink">
-                      {previewContent}
-                    </pre>
-                  ) : fileEntries.length === 0 ? (
-                    <div className="p-2 text-[11px] text-ink-muted">Empty directory.</div>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {fileEntries.map((entry) => (
+              const renderTree = (dirPath: string, depth: number): React.ReactNode => {
+                const items = dirCache[dirPath] ?? [];
+                return items.map((item) => {
+                  const matchesSelf = !q || item.name.toLowerCase().includes(q) || item.path.toLowerCase().includes(q);
+                  if (item.isDir) {
+                    const isOpen = Boolean(expandedDirs[item.path]);
+                    const hasMatchingChild =
+                      q && (dirCache[item.path] ?? []).some((c) => c.name.toLowerCase().includes(q));
+                    if (q && !matchesSelf && !hasMatchingChild) return null;
+                    return (
+                      <div key={item.path}>
                         <button
-                          key={entry.raw}
                           type="button"
-                          onClick={() => {
-                            if (entry.isDir) {
-                              const next = fileDir === "." ? entry.name : `${fileDir}/${entry.name}`;
-                              void loadDirectory(next);
-                            } else {
-                              void openFilePreview(entry.name);
-                            }
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-ink-strong transition hover:bg-hover"
+                          onClick={() => toggleDir(item.path)}
+                          style={{ paddingLeft: `${8 + depth * 12}px` }}
+                          className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[11px] text-ink-strong transition hover:bg-hover"
                         >
-                          {entry.isDir ? (
-                            <ChevronRight className="h-3 w-3 shrink-0 text-accent" />
+                          {isOpen ? (
+                            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                           ) : (
-                            <FileCode2 className="h-3 w-3 shrink-0 text-ink-muted" />
+                            <Folder className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                           )}
-                          <span className="truncate font-mono">{entry.name}</span>
+                          <span className="truncate font-medium">{item.name}</span>
                         </button>
-                      ))}
+                        {isOpen && renderTree(item.path, depth + 1)}
+                      </div>
+                    );
+                  }
+                  if (!matchesSelf) return null;
+                  const badge = fileBadge(item.name);
+                  const isActive = previewPath === item.path;
+                  return (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() => void openFilePreview(item.path)}
+                      style={{ paddingLeft: `${8 + depth * 12}px` }}
+                      className={`flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[11px] transition ${
+                        isActive ? "bg-accent-soft text-accent" : "text-ink-strong hover:bg-hover"
+                      }`}
+                    >
+                      <span className={`w-5 shrink-0 font-mono text-[9px] font-bold ${badge.color}`}>
+                        {badge.label}
+                      </span>
+                      <span className="truncate font-mono">{item.name}</span>
+                    </button>
+                  );
+                });
+              };
+
+              const treePane = (
+                <div className={`flex flex-col overflow-hidden ${isWide ? "w-56 shrink-0 border-l border-line/70" : "flex-1"}`}>
+                  <div className="flex items-center justify-between gap-1.5 border-b border-line/70 px-2.5 py-2">
+                    <span className="text-[11px] font-semibold text-ink-muted">Workspace</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDirCache({});
+                        setExpandedDirs({ ".": true });
+                        void loadDirectory(".");
+                      }}
+                      disabled={fileLoading}
+                      className="rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-50"
+                      title="Refresh workspace tree"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
+                  <div className="border-b border-line/60 px-2 py-1.5">
+                    <div className="flex items-center gap-1.5 rounded-md border border-line/70 bg-card/70 px-2 py-1">
+                      <Search className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <input
+                        value={fileFilter}
+                        onChange={(e) => setFileFilter(e.target.value)}
+                        placeholder="Filter files…"
+                        className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-1.5">
+                    {fileError && (
+                      <div className="m-1 rounded-md border border-red-500/30 bg-red-500/10 p-2 text-[10px] text-red-400">
+                        {fileError}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleDir(".")}
+                      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-semibold text-accent hover:bg-hover"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{rootLabel}</span>
+                    </button>
+                    {expandedDirs["."] && renderTree(".", 1)}
+                    {fileLoading && !dirCache["."] && (
+                      <div className="px-3 py-2 text-[11px] text-ink-muted">Loading workspace…</div>
+                    )}
+                  </div>
+                </div>
+              );
+
+              const viewerPane = (
+                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                  {previewPath ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2 border-b border-line/70 px-3 py-2 text-[11px]">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          {!isWide && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPath(null)}
+                              className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-accent hover:bg-hover"
+                            >
+                              ← Files
+                            </button>
+                          )}
+                          <span className={`font-mono text-[10px] font-bold ${fileBadge(previewPath).color}`}>
+                            {fileBadge(previewPath).label}
+                          </span>
+                          <span className="truncate font-mono text-[10px] font-semibold text-ink-strong" title={previewPath}>
+                            {previewPath}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void openFilePreview(previewPath)}
+                          className="shrink-0 rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                          title="Reload file"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`} />
+                        </button>
+                      </div>
+                      <div className="flex-1 overflow-auto bg-card/40 p-2 font-mono text-[10px] leading-relaxed">
+                        {previewContent.split("\n").map((line, idx) => (
+                          <div key={idx} className="flex gap-3 whitespace-pre">
+                            <span className="w-7 shrink-0 select-none text-right text-ink-subtle/70">
+                              {idx + 1}
+                            </span>
+                            <span className="text-ink-strong">{line || " "}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex flex-1 items-center justify-center p-4">
+                      <div className="rounded-lg border border-line/80 bg-card/70 px-3 py-1.5 text-[11px] font-medium text-ink-muted shadow-sm">
+                        Open File <span className="ml-1.5 font-mono text-[10px] text-ink-subtle">⌘P</span>
+                      </div>
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+              );
+
+              if (isWide) {
+                return (
+                  <div className="flex flex-1 overflow-hidden">
+                    {viewerPane}
+                    {treePane}
+                  </div>
+                );
+              }
+              return previewPath ? viewerPane : treePane;
+            })()}
 
             {activeTab.kind === "terminal" && (
               <div className="flex flex-1 flex-col overflow-hidden bg-sidebar/40 font-mono text-[11px]">
