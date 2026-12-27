@@ -1,15 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   AtSign,
   Building2,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
   Cpu,
   Folder,
+  GitFork,
   Globe,
   HardDrive,
   LayoutGrid,
@@ -19,13 +23,17 @@ import {
   PanelLeft,
   PanelRight,
   Paperclip,
+  Pencil,
+  Pin,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   Shield,
   Sparkles,
   Square,
   SquarePen,
+  Trash2,
   X,
 } from "lucide-react";
 import {
@@ -71,6 +79,8 @@ interface ProjectItem {
   id: string;
   name: string;
   path: string;
+  pinned?: boolean;
+  deleted?: boolean;
 }
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -162,6 +172,11 @@ export default function App() {
   const [addingProject, setAddingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectPath, setNewProjectPath] = useState("");
+  const [openConvMenuId, setOpenConvMenuId] = useState<string | null>(null);
+  const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [deletedModalOpen, setDeletedModalOpen] = useState(false);
   const handlePickProjectFolder = async () => {
     const w = window as unknown as {
       showDirectoryPicker?: () => Promise<{ name: string }>;
@@ -638,12 +653,89 @@ export default function App() {
     }
   };
 
-  const defaultProjectPath = projects[0]?.path ?? ".";
-  const projectConvs = conversations.filter(
-    (c) => (c.projectPath ?? defaultProjectPath) === workspacePath
-  );
-  const pinnedConvs = projectConvs.filter((c) => c.pinned);
-  const recentConvs = projectConvs.filter((c) => !c.pinned);
+  const activeProjects = projects.filter((p) => !p.deleted);
+  const deletedProjects = projects.filter((p) => p.deleted);
+  const archivedConvs = conversations.filter((c) => c.archived && !c.deleted);
+  const deletedConvs = conversations.filter((c) => c.deleted);
+  const pinnedConvs = conversations.filter((c) => c.pinned && !c.archived && !c.deleted);
+  const visibleConvs = conversations.filter((c) => !c.archived && !c.deleted);
+
+  const archiveConv = (id: string, archived = true) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, archived, pinned: archived ? false : c.pinned } : c))
+    );
+    if (archived && activeConvId === id) setActiveConvId(null);
+    setOpenConvMenuId(null);
+  };
+
+  const softDeleteConv = (id: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, deleted: true, pinned: false } : c))
+    );
+    if (activeConvId === id) setActiveConvId(null);
+    setOpenConvMenuId(null);
+  };
+
+  const restoreConv = (id: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, deleted: false, archived: false } : c))
+    );
+  };
+
+  const deleteConvForever = (id: string) => {
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeConvId === id) setActiveConvId(null);
+  };
+
+  const togglePinConv = (id: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c))
+    );
+    setOpenConvMenuId(null);
+  };
+
+  const toggleUnreadConv = (id: string) => {
+    setConversations((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, unread: !c.unread } : c))
+    );
+    setOpenConvMenuId(null);
+  };
+
+  const forkConv = (conv: Conversation) => {
+    const copy: Conversation = {
+      ...conv,
+      id: uid(),
+      title: `${conv.title} (Fork)`,
+      messages: [...conv.messages],
+      updated_at: new Date().toISOString(),
+      pinned: false,
+      archived: false,
+      deleted: false,
+    };
+    setConversations((prev) => [copy, ...prev]);
+    setActiveConvId(copy.id);
+    setView("chat");
+    setOpenConvMenuId(null);
+  };
+
+  const softDeleteProject = (projId: string) => {
+    const target = projects.find((p) => p.id === projId);
+    if (!target || target.id === "public") return;
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projId ? { ...p, deleted: true } : p))
+    );
+    if (workspacePath === target.path) setWorkspacePath("public");
+  };
+
+  const restoreProject = (projId: string) => {
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projId ? { ...p, deleted: false } : p))
+    );
+  };
+
+  const deleteProjectForever = (projId: string) => {
+    setProjects((prev) => prev.filter((p) => p.id !== projId));
+  };
 
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-canvas text-ink">
@@ -846,11 +938,11 @@ export default function App() {
               </div>
               {openSections.projects && (
               <div className="space-y-0.5">
-                {projects.map((proj) => {
+                {activeProjects.map((proj) => {
                   const isPublic =
                     proj.id === "public" || proj.name.toLowerCase() === "public";
-                  const knownPaths = new Set(projects.map((p) => p.path));
-                  const projConvs = recentConvs.filter((c) => {
+                  const knownPaths = new Set(activeProjects.map((p) => p.path));
+                  const projConvs = visibleConvs.filter((c) => {
                     const cPath = c.projectPath ?? "public";
                     if (cPath === proj.path) return true;
                     if (isPublic && !knownPaths.has(cPath)) return true;
@@ -886,6 +978,20 @@ export default function App() {
                           <Folder className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                           <span className="truncate">{proj.name}</span>
                         </button>
+                        {!isPublic && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              softDeleteProject(proj.id);
+                            }}
+                            title={`Move ${proj.name} to Deleted`}
+                            aria-label={`Delete project ${proj.name}`}
+                            className="hidden shrink-0 rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-red-500 group-hover:inline-flex"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -907,28 +1013,155 @@ export default function App() {
                               No chats yet
                             </p>
                           ) : (
-                            projConvs.map((conv) => (
-                              <button
-                                key={conv.id}
-                                type="button"
-                                onClick={() => {
-                                  setWorkspacePath(proj.path);
-                                  setView("chat");
-                                  setActiveConvId(conv.id);
-                                  if (window.innerWidth < 1024) setSidebarOpen(false);
-                                }}
-                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
-                                  view === "chat" && conv.id === activeConvId
-                                    ? "bg-hover font-medium text-ink-strong"
-                                    : "text-ink hover:bg-hover/70"
-                                }`}
-                              >
-                                <span className="truncate">{conv.title}</span>
-                                <span className="shrink-0 text-[10px] text-ink-subtle">
-                                  {relativeTime(conv.updated_at)}
-                                </span>
-                              </button>
-                            ))
+                            projConvs.map((conv) => {
+                              const menuOpen = openConvMenuId === conv.id;
+                              return (
+                                <div
+                                  key={conv.id}
+                                  className={`group/conv relative flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] transition ${
+                                    view === "chat" && conv.id === activeConvId
+                                      ? "bg-hover font-medium text-ink-strong"
+                                      : "text-ink hover:bg-hover/70"
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWorkspacePath(proj.path);
+                                      setView("chat");
+                                      setActiveConvId(conv.id);
+                                      if (conv.unread) toggleUnreadConv(conv.id);
+                                      if (window.innerWidth < 1024) setSidebarOpen(false);
+                                    }}
+                                    className="min-w-0 flex-1 truncate text-left"
+                                  >
+                                    {conv.title}
+                                  </button>
+
+                                  {/* Resting timestamp / unread dot */}
+                                  <div
+                                    className={`flex shrink-0 items-center gap-1 ${
+                                      menuOpen ? "hidden" : "group-hover/conv:hidden"
+                                    }`}
+                                  >
+                                    {conv.unread && (
+                                      <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                                    )}
+                                    <span className="text-[10px] text-ink-subtle">
+                                      {relativeTime(conv.updated_at)}
+                                    </span>
+                                  </div>
+
+                                  {/* Hover Archive + 3-dot Menu */}
+                                  <div
+                                    className={`shrink-0 items-center gap-0.5 ${
+                                      menuOpen ? "flex" : "hidden group-hover/conv:flex"
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        archiveConv(conv.id, true);
+                                      }}
+                                      title="Archive"
+                                      aria-label="Archive conversation"
+                                      className="rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong"
+                                    >
+                                      <Archive className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setOpenConvMenuId(menuOpen ? null : conv.id);
+                                      }}
+                                      title="More options"
+                                      aria-label="More options"
+                                      className="rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong"
+                                    >
+                                      <MoreVertical className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+
+                                  {menuOpen && (
+                                    <>
+                                      <div
+                                        className="fixed inset-0 z-40"
+                                        onClick={() => setOpenConvMenuId(null)}
+                                      />
+                                      <div className="absolute right-0 top-8 z-50 w-48 rounded-xl border border-line bg-card p-1 shadow-xl">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setRenameDraft(conv.title);
+                                            setRenamingConvId(conv.id);
+                                            setOpenConvMenuId(null);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <Pencil className="h-3.5 w-3.5 text-ink-muted" />
+                                          Rename
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => togglePinConv(conv.id)}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <Pin className="h-3.5 w-3.5 text-ink-muted" />
+                                          {conv.pinned ? "Unpin" : "Pin This Conversation"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleUnreadConv(conv.id)}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <CheckCheck className="h-3.5 w-3.5 text-ink-muted" />
+                                          {conv.unread ? "Mark Read" : "Mark Unread"}
+                                        </button>
+                                        <div className="my-1 border-t border-line" />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void navigator.clipboard?.writeText(conv.title);
+                                            setOpenConvMenuId(null);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <Copy className="h-3.5 w-3.5 text-ink-muted" />
+                                          Copy Title
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => forkConv(conv)}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <GitFork className="h-3.5 w-3.5 text-ink-muted" />
+                                          Fork
+                                        </button>
+                                        <div className="my-1 border-t border-line" />
+                                        <button
+                                          type="button"
+                                          onClick={() => archiveConv(conv.id, true)}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <Archive className="h-3.5 w-3.5 text-ink-muted" />
+                                          Archive
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => softDeleteConv(conv.id)}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-red-500 hover:bg-hover"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          Delete
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })
                           )}
                         </div>
                       )}
@@ -940,8 +1173,38 @@ export default function App() {
             </section>
           </div>
 
-          {/* Bottom Settings */}
-          <div className="mt-2 border-t border-line/70 pt-2">
+          {/* Bottom Archived / Deleted / Settings */}
+          <div className="mt-2 space-y-0.5 border-t border-line/70 pt-2">
+            <button
+              type="button"
+              onClick={() => setArchiveModalOpen(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
+            >
+              <span className="flex items-center gap-2">
+                <Archive className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Archived</span>
+              </span>
+              {archivedConvs.length > 0 && (
+                <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-ink-muted border border-line">
+                  {archivedConvs.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeletedModalOpen(true)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
+            >
+              <span className="flex items-center gap-2">
+                <Trash2 className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Deleted</span>
+              </span>
+              {deletedProjects.length + deletedConvs.length > 0 && (
+                <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-ink-muted border border-line">
+                  {deletedProjects.length + deletedConvs.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => openSettings("general")}
@@ -1568,6 +1831,258 @@ export default function App() {
         mode={mode}
         onOpenPlugins={() => setView("plugins")}
       />
+
+      {renamingConvId && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setRenamingConvId(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const nextTitle = renameDraft.trim();
+              if (nextTitle) {
+                setConversations((prev) =>
+                  prev.map((c) => (c.id === renamingConvId ? { ...c, title: nextTitle } : c))
+                );
+              }
+              setRenamingConvId(null);
+            }}
+            className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-semibold text-ink-strong">Rename Conversation</h4>
+            <input
+              autoFocus
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRenamingConvId(null)}
+                className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {archiveModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setArchiveModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-ink-strong">
+                <Archive className="h-4 w-4 text-accent" />
+                Archived Conversations ({archivedConvs.length})
+              </div>
+              <button
+                type="button"
+                onClick={() => setArchiveModalOpen(false)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto p-5">
+              {archivedConvs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-subtle">
+                  No archived conversations yet.
+                </p>
+              ) : (
+                archivedConvs.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-3.5 py-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        restoreConv(c.id);
+                        setActiveConvId(c.id);
+                        setView("chat");
+                        setArchiveModalOpen(false);
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="truncate text-xs font-semibold text-ink-strong">
+                        {c.title}
+                      </div>
+                      <div className="text-[10px] text-ink-subtle">
+                        {c.projectPath ?? "public"} · {relativeTime(c.updated_at)}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => restoreConv(c.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-ink-strong hover:border-accent"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => softDeleteConv(c.id)}
+                        className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-500"
+                        title="Move to Deleted"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deletedModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setDeletedModalOpen(false)}
+        >
+          <div
+            className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-semibold text-ink-strong">
+                <Trash2 className="h-4 w-4 text-red-500" />
+                Deleted ({deletedProjects.length + deletedConvs.length})
+              </div>
+              <div className="flex items-center gap-2">
+                {deletedProjects.length + deletedConvs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjects((prev) => prev.filter((p) => !p.deleted));
+                      setConversations((prev) => prev.filter((c) => !c.deleted));
+                    }}
+                    className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-red-500 hover:border-red-500/50"
+                  >
+                    Empty Trash
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDeletedModalOpen(false)}
+                  className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              {deletedProjects.length === 0 && deletedConvs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-subtle">
+                  Trash is empty. Deleted projects and chats appear here.
+                </p>
+              ) : (
+                <>
+                  {deletedProjects.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        Deleted Projects ({deletedProjects.length})
+                      </div>
+                      {deletedProjects.map((p) => (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-ink-strong">
+                              {p.name}
+                            </div>
+                            <div className="truncate font-mono text-[10px] text-ink-subtle">
+                              {p.path}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => restoreProject(p.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-ink-strong hover:border-accent"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteProjectForever(p.id)}
+                              className="rounded-lg px-2 py-1 text-[11px] font-medium text-red-500 hover:bg-hover"
+                            >
+                              Delete Forever
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {deletedConvs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        Deleted Conversations ({deletedConvs.length})
+                      </div>
+                      {deletedConvs.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold text-ink-strong">
+                              {c.title}
+                            </div>
+                            <div className="text-[10px] text-ink-subtle">
+                              {c.projectPath ?? "public"} · {relativeTime(c.updated_at)}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => restoreConv(c.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-ink-strong hover:border-accent"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Restore
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteConvForever(c.id)}
+                              className="rounded-lg px-2 py-1 text-[11px] font-medium text-red-500 hover:bg-hover"
+                            >
+                              Delete Forever
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {addingProject && (
         <div

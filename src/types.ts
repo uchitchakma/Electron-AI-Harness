@@ -62,6 +62,9 @@ export interface Conversation {
   messages: Message[];
   updated_at: string;
   pinned?: boolean;
+  archived?: boolean;
+  deleted?: boolean;
+  unread?: boolean;
 }
 
 export type AgentMode = "turbo" | "agent" | "chat";
