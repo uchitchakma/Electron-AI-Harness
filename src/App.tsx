@@ -165,7 +165,7 @@ export default function App() {
   const [orgs, setOrgs] = useState<Organization[]>(() => {
     const saved = loadJson<Organization[]>(STORAGE_ORGS, []);
     const base = saved.length > 0 ? saved : DEFAULT_ORGANIZATIONS;
-    // Enforce undeletable, non-renamable main agent named "Electron" in every org
+    // Keep main agent undeletable & default to "Electron", while letting user rename it
     return base.map((org) => {
       const targetMainId =
         org.mainAgentId ?? org.teams[0]?.members[0]?.id ?? null;
@@ -178,7 +178,7 @@ export default function App() {
             m.id === targetMainId || m.id === "ceo"
               ? {
                   ...m,
-                  name: "Electron",
+                  name: !m.name || m.name === "Aria" ? "Electron" : m.name,
                   role: m.role === "CEO" ? "Main Agent · CEO" : m.role,
                   enabled: true,
                   locked: true,

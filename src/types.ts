@@ -320,7 +320,26 @@ export interface TeamMember {
   enabled: boolean;
   connectedTo: string[];
   locked?: boolean;
+  avatar?: string;
 }
+
+export interface MainAgentPermissions {
+  communicateWithAgents: boolean;
+  distributeWork: boolean;
+  runAutomations: boolean;
+  addTeams: boolean;
+  addAgents: boolean;
+  deleteTeamsOrAgents: boolean;
+}
+
+export const DEFAULT_MAIN_AGENT_PERMISSIONS: MainAgentPermissions = {
+  communicateWithAgents: true,
+  distributeWork: true,
+  runAutomations: true,
+  addTeams: true,
+  addAgents: true,
+  deleteTeamsOrAgents: false,
+};
 
 export interface TeamMessage {
   id: string;
@@ -339,6 +358,7 @@ export interface TeamGroup {
   preset: string;
   members: TeamMember[];
   connectedTeams: string[];
+  avatar?: string;
 }
 
 export interface Organization {
@@ -347,6 +367,8 @@ export interface Organization {
   active?: boolean;
   mainAgentId: string | null;
   teams: TeamGroup[];
+  avatar?: string;
+  mainAgentPermissions?: MainAgentPermissions;
 }
 
 export const TEAM_PRESETS: Array<{ id: string; name: string; members: TeamMember[] }> = [

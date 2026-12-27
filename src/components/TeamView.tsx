@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Camera,
   ArrowLeft,
   ArrowUp,
   Building2,
@@ -18,8 +19,10 @@ import { sendTurn, uid } from "../bridge";
 import { ElectronLogo } from "./ElectronLogo";
 import { MessageRow } from "./MessageRow";
 import {
+  DEFAULT_MAIN_AGENT_PERMISSIONS,
   TEAM_PRESETS,
   type AgentMode,
+  type MainAgentPermissions,
   type Message,
   type ModelProfile,
   type Organization,
@@ -125,6 +128,72 @@ export const TeamView: React.FC<TeamViewProps> = ({
     onUpdateOrg((org) => ({ ...org, teams: [...org.teams, newTeam] }));
     setModalTeamId(newId);
     setShowPresetPicker(false);
+  };
+
+  const mainPermissions: MainAgentPermissions = {
+    ...DEFAULT_MAIN_AGENT_PERMISSIONS,
+    ...(organization.mainAgentPermissions ?? {}),
+  };
+
+  const mainPermPrompt = () => {
+    const allowed: string[] = [];
+    const denied: string[] = [];
+    const labels: Array<[keyof MainAgentPermissions, string]> = [
+      ["communicateWithAgents", "communicate with other agents"],
+      ["distributeWork", "distribute and assign work"],
+      ["runAutomations", "keep automations running continuously"],
+      ["addTeams", "add new teams"],
+      ["addAgents", "add new agents"],
+      ["deleteTeamsOrAgents", "delete teams or agents"],
+    ];
+    for (const [k, label] of labels) {
+      if (mainPermissions[k]) allowed.push(label);
+      else denied.push(label);
+    }
+    return [
+      allowed.length ? `Allowed permissions: ${allowed.join(", ")}.` : "",
+      denied.length ? `Restricted (do NOT do without user approval): ${denied.join(", ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  };
+
+  const handleToggleMainPerm = (key: keyof MainAgentPermissions) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      mainAgentPermissions: {
+        ...DEFAULT_MAIN_AGENT_PERMISSIONS,
+        ...(org.mainAgentPermissions ?? {}),
+        [key]: !(org.mainAgentPermissions?.[key] ?? DEFAULT_MAIN_AGENT_PERMISSIONS[key]),
+      },
+    }));
+  };
+
+  const pickAvatarImage = (onDataUrl: (url: string) => void) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") onDataUrl(reader.result);
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  };
+
+  const handleUpdateAgentName = (teamId: string, memberId: string, name: string) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.map((t) =>
+        t.id === teamId
+          ? { ...t, members: t.members.map((m) => (m.id === memberId ? { ...m, name } : m)) }
+          : t
+      ),
+    }));
   };
 
   const isLockedAgent = (m: TeamMember) =>
@@ -268,9 +337,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
         const promptText = [
           `You are ${directTarget.member.name}, the ${directTarget.member.role} on the ${directTarget.team.name} team at ${organization.name}.`,
           `Your instructions: ${directTarget.member.goal}`,
+          isLockedAgent(directTarget.member) ? mainPermPrompt() : "",
           "The user is commanding you directly. Respond clearly and concisely with your answer or next action.",
           recentForAgent.join("\n"),
-        ].join("\n\n");
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
         const history: Message[] = [
           { id: uid(), role: "user", content: promptText, created_at: new Date().toISOString() },
@@ -361,9 +433,17 @@ export const TeamView: React.FC<TeamViewProps> = ({
       <div className="flex flex-1 flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-4 border-b border-line/80 px-6 py-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              <Building2 className="h-4 w-4" />
-            </div>
+            {organization.avatar ? (
+              <img
+                src={organization.avatar}
+                alt={organization.name}
+                className="h-8 w-8 rounded-lg object-cover border border-line"
+              />
+            ) : (
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                <Building2 className="h-4 w-4" />
+              </div>
+            )}
             <div className="relative">
               <div className="text-sm font-semibold text-ink-strong">{organization.name}</div>
               <button
@@ -486,13 +566,17 @@ export const TeamView: React.FC<TeamViewProps> = ({
           <div className="mx-auto max-w-3xl space-y-6">
             {visibleMessages.length === 0 ? (
               <div className="flex flex-col items-center justify-center pt-20 text-center">
-                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-card text-accent shadow-sm">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl border border-line bg-card text-accent shadow-sm">
                   {selectedEntry ? (
-                    isLockedAgent(selectedEntry.member) ? (
+                    selectedEntry.member.avatar ? (
+                      <img src={selectedEntry.member.avatar} alt={selectedEntry.member.name} className="h-full w-full object-cover" />
+                    ) : isLockedAgent(selectedEntry.member) ? (
                       <ElectronLogo className="h-7 w-7" />
                     ) : (
                       <UserCheck className="h-5 w-5" />
                     )
+                  ) : mainEntry?.member.avatar ? (
+                    <img src={mainEntry.member.avatar} alt={mainEntry.member.name} className="h-full w-full object-cover" />
                   ) : (
                     <ElectronLogo className="h-7 w-7" />
                   )}
@@ -640,9 +724,29 @@ export const TeamView: React.FC<TeamViewProps> = ({
         <section className="rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                <Building2 className="h-5 w-5" />
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  pickAvatarImage((url) =>
+                    onUpdateOrg((org) => ({ ...org, avatar: url }))
+                  )
+                }
+                title="Change organization image"
+                className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line bg-accent-soft text-accent transition hover:border-accent"
+              >
+                {organization.avatar ? (
+                  <img
+                    src={organization.avatar}
+                    alt={organization.name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Building2 className="h-5 w-5" />
+                )}
+                <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+                  <Camera className="h-4 w-4 text-white" />
+                </span>
+              </button>
               <div>
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-ink-subtle">
                   Organization Name
@@ -684,11 +788,19 @@ export const TeamView: React.FC<TeamViewProps> = ({
 
               {allAgents.length > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
-                  <ElectronLogo className="h-4 w-4 shrink-0" />
+                  {mainEntry?.member.avatar ? (
+                    <img
+                      src={mainEntry.member.avatar}
+                      alt={mainEntry.member.name}
+                      className="h-5 w-5 shrink-0 rounded-md object-cover"
+                    />
+                  ) : (
+                    <ElectronLogo className="h-4 w-4 shrink-0" />
+                  )}
                   <div>
-                    <div className="text-[10px] font-medium text-ink-subtle">Main Agent (locked)</div>
+                    <div className="text-[10px] font-medium text-ink-subtle">Main Agent (undeletable)</div>
                     <div className="text-xs font-semibold text-ink-strong">
-                      Electron · {mainEntry?.member.role ?? "Main Agent · CEO"}
+                      {mainEntry?.member.name ?? "Electron"} · {mainEntry?.member.role ?? "Main Agent · CEO"}
                     </div>
                   </div>
                 </div>
@@ -707,6 +819,58 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </div>
         </section>
 
+        {/* Main Agent Permissions */}
+        <section className="space-y-3 rounded-2xl border border-line bg-card/85 p-5 shadow-sm">
+          <div>
+            <h2 className="text-sm font-semibold text-ink-strong">
+              {mainEntry?.member.name ?? "Electron"} Permissions
+            </h2>
+            <p className="mt-0.5 text-xs text-ink-muted">
+              Control what the main agent can do automatically inside {organization.name}. It can be renamed and given a custom image, but cannot be deleted.
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["communicateWithAgents", "Communicate with agents", "Message and coordinate across all teams"],
+                ["distributeWork", "Distribute work", "Break down tasks and delegate to agents"],
+                ["runAutomations", "Run automations continuously", "Keep scheduled or ongoing automations active"],
+                ["addTeams", "Add teams", "Create new teams inside the organization"],
+                ["addAgents", "Add agents", "Create new agents when needed for a goal"],
+                ["deleteTeamsOrAgents", "Delete teams / agents", "Remove inactive teams or non-main agents"],
+              ] as Array<[keyof MainAgentPermissions, string, string]>
+            ).map(([key, title, desc]) => {
+              const enabled = mainPermissions[key];
+              return (
+                <div
+                  key={key}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-line bg-canvas px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">{title}</div>
+                    <div className="text-[11px] text-ink-muted">{desc}</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    onClick={() => handleToggleMainPerm(key)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      enabled ? "bg-accent" : "bg-line"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                        enabled ? "translate-x-[18px]" : "translate-x-[3px]"
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Teams Grid + Add Card */}
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-ink-strong">Teams</h2>
@@ -720,7 +884,15 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Users className="h-4 w-4 text-accent" />
+                      {t.avatar ? (
+                        <img
+                          src={t.avatar}
+                          alt={t.name}
+                          className="h-6 w-6 rounded-md object-cover border border-line"
+                        />
+                      ) : (
+                        <Users className="h-4 w-4 text-accent" />
+                      )}
                       <h3 className="text-sm font-semibold text-ink-strong">{t.name}</h3>
                     </div>
                     {teams.length > 1 && !t.members.some(isLockedAgent) && (
@@ -834,7 +1006,30 @@ export const TeamView: React.FC<TeamViewProps> = ({
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
               <div className="flex items-center gap-2.5">
-                <Users className="h-4 w-4 text-accent" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    pickAvatarImage((url) =>
+                      onUpdateOrg((org) => ({
+                        ...org,
+                        teams: org.teams.map((t) =>
+                          t.id === modalTeam.id ? { ...t, avatar: url } : t
+                        ),
+                      }))
+                    )
+                  }
+                  title="Change team image"
+                  className="group relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-accent-soft text-accent hover:border-accent"
+                >
+                  {modalTeam.avatar ? (
+                    <img src={modalTeam.avatar} alt={modalTeam.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <Users className="h-4 w-4" />
+                  )}
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+                    <Camera className="h-3 w-3 text-white" />
+                  </span>
+                </button>
                 <input
                   value={modalTeam.name}
                   onChange={(e) =>
@@ -920,15 +1115,56 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       className="space-y-2 rounded-xl border border-line bg-canvas p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          {locked && <ElectronLogo className="h-4 w-4 shrink-0" />}
-                          <span className="text-xs font-semibold text-ink-strong">{m.name}</span>
-                          <span className="text-[11px] text-accent">· {m.role}</span>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pickAvatarImage((url) =>
+                                onUpdateOrg((org) => ({
+                                  ...org,
+                                  teams: org.teams.map((t) =>
+                                    t.id === modalTeam.id
+                                      ? {
+                                          ...t,
+                                          members: t.members.map((x) =>
+                                            x.id === m.id ? { ...x, avatar: url } : x
+                                          ),
+                                        }
+                                      : t
+                                  ),
+                                }))
+                              )
+                            }
+                            title={`Change ${m.name}'s image`}
+                            className="group relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-card hover:border-accent"
+                          >
+                            {m.avatar ? (
+                              <img src={m.avatar} alt={m.name} className="h-full w-full object-cover" />
+                            ) : locked ? (
+                              <ElectronLogo className="h-5 w-5" />
+                            ) : (
+                              <Users className="h-3.5 w-3.5 text-ink-muted" />
+                            )}
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+                              <Camera className="h-3 w-3 text-white" />
+                            </span>
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <input
+                              value={m.name}
+                              onChange={(e) =>
+                                handleUpdateAgentName(modalTeam.id, m.id, e.target.value)
+                              }
+                              aria-label="Agent name"
+                              className="w-36 bg-transparent text-xs font-semibold text-ink-strong focus:border-b focus:border-accent focus:outline-none"
+                            />
+                            <span className="ml-1 text-[11px] text-accent">· {m.role}</span>
+                          </div>
                         </div>
                         <div className="flex items-center gap-1.5">
                           {locked ? (
                             <span className="rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">
-                              Main · Locked
+                              Main · Undeletable
                             </span>
                           ) : (
                             <>
