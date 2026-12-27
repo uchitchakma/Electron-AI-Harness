@@ -216,6 +216,17 @@ export const RightPanel: React.FC<{
     }
     return DEFAULT_WIDTH;
   });
+  const [winWidth, setWinWidth] = useState<number>(
+    () => (typeof window === "undefined" ? 1280 : window.innerWidth)
+  );
+  useEffect(() => {
+    const onResize = () => setWinWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  // Always reserve room for the center chat pane (min ~380px) so it never gets crushed
+  const maxResponsiveWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(winWidth * 0.52)));
+  const effectiveWidth = Math.min(width, maxResponsiveWidth);
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; startWidth: number }>({ x: 0, startWidth: DEFAULT_WIDTH });
   const [liveBusy, setLiveBusy] = useState(false);
@@ -840,7 +851,7 @@ export const RightPanel: React.FC<{
       window.removeEventListener("resize", syncNative);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isNativeBrowserShowing, nativeUrl, width, nativeZoom]);
+  }, [isNativeBrowserShowing, nativeUrl, effectiveWidth, nativeZoom]);
 
   // Match Playwright viewport to the actual Right Panel container size (browser dev preview only)
   const activeTabForResize = tabs.find((t) => t.id === activeTabId);
@@ -893,7 +904,8 @@ export const RightPanel: React.FC<{
     if (!dragging) return;
     const onMove = (e: MouseEvent) => {
       const delta = dragStartRef.current.x - e.clientX;
-      const next = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, dragStartRef.current.startWidth + delta));
+      const cap = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(window.innerWidth * 0.52)));
+      const next = Math.min(cap, Math.max(MIN_WIDTH, dragStartRef.current.startWidth + delta));
       setWidth(next);
     };
     const onUp = () => {
@@ -1106,7 +1118,7 @@ export const RightPanel: React.FC<{
     <>
       {dragging && <div className="fixed inset-0 z-50 cursor-col-resize select-none" />}
       <aside
-        style={{ ["--rp-w" as string]: `${width}px` }}
+        style={{ ["--rp-w" as string]: `${effectiveWidth}px` }}
         className={`fixed inset-y-0 right-0 z-40 flex max-w-[92vw] shrink-0 flex-col overflow-hidden border-l border-line/80 bg-canvas shadow-2xl ${
           dragging
             ? "transition-none"

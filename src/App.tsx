@@ -2825,20 +2825,22 @@ export default function App() {
                         setModeMenuOpen(false);
                         setAttachMenuOpen(false);
                       }}
-                      className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
+                      className="flex min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
                     >
                       {activeModel.bundled ? (
                         <ElectronLogo className="h-4 w-4 shrink-0" />
                       ) : activeModel.kind === "local_gguf" ? (
-                        <Cpu className="h-3.5 w-3.5 text-accent" />
+                        <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
                       ) : (
-                        <Globe className="h-3.5 w-3.5 text-ink-muted" />
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                       )}
-                      <span>{activeModel.name}</span>
+                      <span className="truncate whitespace-nowrap">{activeModel.name}</span>
                       {activeModel.bundled && (
-                        <span className="font-normal text-ink-muted">3.23B · SFT v8</span>
+                        <span className="hidden truncate whitespace-nowrap font-normal text-ink-muted xl:inline">
+                          3.23B · SFT v8
+                        </span>
                       )}
-                      <ChevronDown className="h-3 w-3 text-ink-subtle" />
+                      <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
                     </button>
 
                     {modelMenuOpen && (() => {
