@@ -20,10 +20,11 @@ const bgTasks = new Map<string, BgTask>();
 let bgCounter = 1;
 
 // Lazy persistent Playwright browser session (reuses installed Google Chrome).
-// Defaults to VISIBLE Chrome (headless: false) so AI & human share the exact same real browser!
+// Defaults to HEADLESS so no external Chrome window pops open unexpectedly.
+// Users can toggle to Visible Chrome anytime via the toolbar pill or /api/browser/mode.
 let pwBrowser: { isConnected: () => boolean; newContext: (opts?: any) => Promise<any>; close: () => Promise<void> } | null = null;
 let pwPage: any = null;
-let pwHeadless = false;
+let pwHeadless = true;
 let pwCurrentHeadless: boolean | null = null;
 
 async function getBrowserPage(): Promise<any> {

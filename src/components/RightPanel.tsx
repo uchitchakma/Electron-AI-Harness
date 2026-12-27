@@ -222,7 +222,7 @@ export const RightPanel: React.FC<{
   const wheelDeltaRef = useRef<number>(0);
 
   const [nativeError, setNativeError] = useState<string>("");
-  const [browserHeadless, setBrowserHeadless] = useState<boolean>(false);
+  const [browserHeadless, setBrowserHeadless] = useState<boolean>(true);
 
   useEffect(() => {
     if (isTauriRuntime()) return;
