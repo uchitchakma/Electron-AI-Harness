@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   Bell,
@@ -51,6 +51,12 @@ import {
   saveShortcuts,
   type ShortcutDef,
 } from "../shortcuts";
+import {
+  loadVoicePrefs,
+  saveVoicePrefs,
+  speakPreview,
+  type VoicePrefs,
+} from "../voicePrefs";
 
 export type SettingsTab =
   | "general"
@@ -325,6 +331,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [shortcuts, setShortcuts] = useState<ShortcutDef[]>(() => loadShortcuts());
   const [shortcutQuery, setShortcutQuery] = useState<string>("");
   const [recordingId, setRecordingId] = useState<string | null>(null);
+  const [voicePrefs, setVoicePrefs] = useState<VoicePrefs>(() => loadVoicePrefs());
+  const [systemVoices, setSystemVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
+
+  const updateVoicePref = (patch: Partial<VoicePrefs>) => {
+    setVoicePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveVoicePrefs(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (tab !== "voice") return;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      const load = () => setSystemVoices(window.speechSynthesis.getVoices());
+      load();
+      window.speechSynthesis.onvoiceschanged = load;
+    }
+    if (typeof navigator !== "undefined" && navigator.mediaDevices?.enumerateDevices) {
+      void navigator.mediaDevices
+        .enumerateDevices()
+        .then((devs) => setMicDevices(devs.filter((d) => d.kind === "audioinput")))
+        .catch(() => {});
+    }
+  }, [tab]);
 
   const updateShortcut = (id: string, combo: string) => {
     setShortcuts((prev) => {
@@ -882,9 +914,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   "Control how Electron AI Harness runs commands and edits files."}
                 {tab === "environments" && "Manage workspace root and local runtime settings."}
                 {tab === "notifications" && "Manage your notification preferences."}
+                {tab === "voice" && "Configure voice mode and speech dictation preferences."}
                 {tab === "shortcuts" &&
                   `Keyboard shortcuts for quick navigation and control (${isMacPlatform() ? "macOS ⌘" : "Windows / Linux Ctrl"}).`}
-                {["voice", "usage", "browser"].includes(tab) &&
+                {["usage", "browser"].includes(tab) &&
                   "Local harness preferences for Electron AI."}
               </p>
             </div>
@@ -1924,7 +1957,116 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               );
             })()}
 
-            {["voice", "usage", "browser"].includes(tab) && (
+            {tab === "voice" && (
+              <div className="space-y-4">
+                <div className="text-xs font-medium text-ink-muted">Voice mode</div>
+                <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                  {/* Voice selector */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Voice</div>
+                      <div className="text-xs text-ink-muted">
+                        System voice used for spoken replies and previews.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={voicePrefs.voiceName}
+                        onChange={(e) => updateVoicePref({ voiceName: e.target.value })}
+                        className="max-w-[190px] rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                      >
+                        <option value="">System default</option>
+                        {systemVoices.map((v) => (
+                          <option key={`${v.name}-${v.lang}`} value={v.name}>
+                            {v.name} ({v.lang})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => speakPreview("Hello! I am Electron AI.", voicePrefs)}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+                      >
+                        Test
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Microphone selector */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Microphone</div>
+                      <div className="text-xs text-ink-muted">
+                        Input device for voice mode and dictation.
+                      </div>
+                    </div>
+                    <select
+                      value={voicePrefs.micDeviceId}
+                      onChange={(e) => updateVoicePref({ micDeviceId: e.target.value })}
+                      className="max-w-[220px] rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                    >
+                      <option value="default">System default</option>
+                      {micDevices
+                        .filter((d) => d.deviceId && d.deviceId !== "default")
+                        .map((d, i) => (
+                          <option key={d.deviceId} value={d.deviceId}>
+                            {d.label || `Microphone ${i + 1}`}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  {/* Dictation Language */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Dictation language</div>
+                      <div className="text-xs text-ink-muted">
+                        Preferred language for speech-to-text input.
+                      </div>
+                    </div>
+                    <select
+                      value={voicePrefs.lang}
+                      onChange={(e) => updateVoicePref({ lang: e.target.value })}
+                      className="rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink-strong focus:border-accent focus:outline-none"
+                    >
+                      <option value="en-US">English (US)</option>
+                      <option value="en-IN">English (India)</option>
+                      <option value="en-GB">English (UK)</option>
+                      <option value="hi-IN">Hindi</option>
+                      <option value="es-ES">Spanish</option>
+                      <option value="fr-FR">French</option>
+                      <option value="de-DE">German</option>
+                      <option value="ja-JP">Japanese</option>
+                    </select>
+                  </div>
+
+                  {/* Volume */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">Volume</div>
+                      <div className="text-xs text-ink-muted">
+                        How loud Electron AI&apos;s voice is.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={voicePrefs.volume}
+                        onChange={(e) => updateVoicePref({ volume: Number(e.target.value) })}
+                        className="h-1.5 w-28 cursor-pointer accent-[var(--accent)]"
+                      />
+                      <span className="w-9 text-right font-mono text-xs text-ink-strong">
+                        {voicePrefs.volume}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {["usage", "browser"].includes(tab) && (
               <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
                 This panel is ready to wire up to the Rust harness core as you add{" "}
                 <span className="font-medium text-ink-strong">{tab}</span> features.
