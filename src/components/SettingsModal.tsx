@@ -343,6 +343,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [editingBrowserRules, setEditingBrowserRules] = useState(false);
   const [browserClearedToast, setBrowserClearedToast] = useState(false);
 
+  // Environments state (Remote Control, Network Secrets, Env Vars)
+  const [rcEnabled, setRcEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("eai_harness_rc_enabled_v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [rcDeviceName, setRcDeviceName] = useState<string>(() => {
+    try {
+      return localStorage.getItem("eai_harness_rc_device_v1") || "my-macbook-electron";
+    } catch {
+      return "my-macbook-electron";
+    }
+  });
+  const [rcCopied, setRcCopied] = useState(false);
+  const [netSecrets, setNetSecrets] = useState<Array<{ id: string; host: string; key: string; value: string }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("eai_harness_env_secrets_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [envVars, setEnvVars] = useState<Array<{ id: string; name: string; value: string }>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("eai_harness_env_vars_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const saveNetSecrets = (next: Array<{ id: string; host: string; key: string; value: string }>) => {
+    setNetSecrets(next);
+    try { localStorage.setItem("eai_harness_env_secrets_v1", JSON.stringify(next)); } catch {}
+  };
+  const saveEnvVars = (next: Array<{ id: string; name: string; value: string }>) => {
+    setEnvVars(next);
+    try { localStorage.setItem("eai_harness_env_vars_v1", JSON.stringify(next)); } catch {}
+  };
+
   const updateBrowserPref = (patch: Partial<BrowserPrefs>) => {
     setBrowserPrefs((prev) => {
       const next = { ...prev, ...patch };
@@ -928,7 +967,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   "Configure model selection, local GGUF weights, and API keys."}
                 {tab === "permissions" &&
                   "Control how Electron AI Harness runs commands and edits files."}
-                {tab === "environments" && "Manage workspace root and local runtime settings."}
+                {tab === "environments" &&
+                  "Configure remote control, network secrets, environment variables, and runtime settings."}
                 {tab === "notifications" && "Manage your notification preferences."}
                 {tab === "voice" && "Configure voice mode and speech dictation preferences."}
                 {tab === "browser" && "Configure built-in browser, link opening, and browser subagent preferences."}
@@ -1709,20 +1749,233 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {tab === "environments" && (
-              <div className="rounded-xl border border-line bg-card/60 p-4">
-                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink-strong">
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  Default workspace root
-                </label>
-                <input
-                  type="text"
-                  value={workspacePath}
-                  onChange={(e) => onWorkspaceChange(e.target.value)}
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
-                />
-              </div>
-            )}
+            {tab === "environments" && (() => {
+              const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:1420";
+              const remoteUrl = `${origin}/?remote=${encodeURIComponent(rcDeviceName.trim() || "electron")}`;
+              const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=6&data=${encodeURIComponent(remoteUrl)}`;
+              return (
+                <div className="space-y-5">
+                  {/* Remote Control */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-medium text-ink-muted">Remote Control</div>
+                    <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                      <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                        <div>
+                          <div className="text-sm font-medium text-ink-strong">
+                            Enable Remote Control
+                          </div>
+                          <div className="text-xs text-ink-muted">
+                            Work with local agents from your phone or another device.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={rcEnabled}
+                          onClick={() => {
+                            const next = !rcEnabled;
+                            setRcEnabled(next);
+                            try { localStorage.setItem("eai_harness_rc_enabled_v1", next ? "1" : "0"); } catch {}
+                          }}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                            rcEnabled ? "bg-accent" : "bg-line"
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform ${
+                              rcEnabled ? "translate-x-6" : "translate-x-1"
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {rcEnabled && (
+                        <div className="flex flex-col gap-4 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="text-xs font-medium text-ink-muted">Device name</div>
+                            <input
+                              value={rcDeviceName}
+                              onChange={(e) => {
+                                setRcDeviceName(e.target.value);
+                                try { localStorage.setItem("eai_harness_rc_device_v1", e.target.value); } catch {}
+                              }}
+                              className="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <p className="text-[11px] leading-relaxed text-ink-muted">
+                              Scan the QR code to open on your phone, or{" "}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(remoteUrl);
+                                    setRcCopied(true);
+                                    window.setTimeout(() => setRcCopied(false), 1800);
+                                  } catch {}
+                                }}
+                                className="font-medium text-accent hover:underline"
+                              >
+                                {rcCopied ? "copied!" : "copy link"}
+                              </button>
+                              . Works on same Wi-Fi (run with <code>--host</code>) or remotely via Tailscale / Cloudflare Tunnel.
+                            </p>
+                          </div>
+                          <img
+                            src={qrUrl}
+                            alt="Remote Control QR code"
+                            className="h-24 w-24 shrink-0 rounded-lg border border-line bg-white p-1"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Network secrets */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+                        <span>Network secrets</span>
+                        <span className="rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold">
+                          {netSecrets.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          saveNetSecrets([...netSecrets, { id: uid(), host: "", key: "", value: "" }])
+                        }
+                        className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add secret
+                      </button>
+                    </div>
+                    {netSecrets.length === 0 ? (
+                      <div className="rounded-xl border border-line bg-card/50 px-4 py-3 text-xs text-ink-subtle">
+                        No global network secrets saved yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {netSecrets.map((s) => (
+                          <div
+                            key={s.id}
+                            className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-card/70 p-2.5 sm:grid-cols-[1fr_1fr_1fr_auto]"
+                          >
+                            <input
+                              value={s.host}
+                              onChange={(e) =>
+                                saveNetSecrets(netSecrets.map((x) => (x.id === s.id ? { ...x, host: e.target.value } : x)))
+                              }
+                              placeholder="api.example.com"
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <input
+                              value={s.key}
+                              onChange={(e) =>
+                                saveNetSecrets(netSecrets.map((x) => (x.id === s.id ? { ...x, key: e.target.value } : x)))
+                              }
+                              placeholder="Header / Key"
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <input
+                              type="password"
+                              value={s.value}
+                              onChange={(e) =>
+                                saveNetSecrets(netSecrets.map((x) => (x.id === s.id ? { ...x, value: e.target.value } : x)))
+                              }
+                              placeholder="Secret value"
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveNetSecrets(netSecrets.filter((x) => x.id !== s.id))}
+                              className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-500"
+                              title="Delete secret"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Environment variables */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+                        <span>Environment variables</span>
+                        <span className="rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold">
+                          {envVars.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          saveEnvVars([...envVars, { id: uid(), name: "", value: "" }])
+                        }
+                        className="inline-flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-fg hover:opacity-90"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add variable
+                      </button>
+                    </div>
+                    {envVars.length === 0 ? (
+                      <div className="rounded-xl border border-line bg-card/50 px-4 py-3 text-xs text-ink-subtle">
+                        No global environment variables saved yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {envVars.map((v) => (
+                          <div
+                            key={v.id}
+                            className="grid grid-cols-1 gap-2 rounded-xl border border-line bg-card/70 p-2.5 sm:grid-cols-[1fr_1.4fr_auto]"
+                          >
+                            <input
+                              value={v.name}
+                              onChange={(e) =>
+                                saveEnvVars(envVars.map((x) => (x.id === v.id ? { ...x, name: e.target.value } : x)))
+                              }
+                              placeholder="VARIABLE_NAME"
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <input
+                              value={v.value}
+                              onChange={(e) =>
+                                saveEnvVars(envVars.map((x) => (x.id === v.id ? { ...x, value: e.target.value } : x)))
+                              }
+                              placeholder="value"
+                              className="rounded-lg border border-line bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveEnvVars(envVars.filter((x) => x.id !== v.id))}
+                              className="rounded-lg p-1.5 text-ink-subtle hover:bg-hover hover:text-red-500"
+                              title="Delete variable"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Default workspace root */}
+                  <div className="rounded-xl border border-line bg-card/60 p-4">
+                    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-ink-strong">
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      Default workspace root
+                    </label>
+                    <input
+                      type="text"
+                      value={workspacePath}
+                      onChange={(e) => onWorkspaceChange(e.target.value)}
+                      className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong outline-none focus:border-accent"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             {tab === "notifications" && (
               <div className="space-y-5">
