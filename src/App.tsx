@@ -657,11 +657,9 @@ export default function App() {
     }
   };
 
-  const activeProjects = [...projects.filter((p) => !p.deleted)].sort((a, b) => {
-    if (a.pinned && !b.pinned) return -1;
-    if (!a.pinned && b.pinned) return 1;
-    return 0;
-  });
+  const activeProjects = projects.filter((p) => !p.deleted);
+  const pinnedProjects = activeProjects.filter((p) => p.pinned);
+  const unpinnedProjects = activeProjects.filter((p) => !p.pinned);
   const deletedProjects = projects.filter((p) => p.deleted);
   const archivedConvs = conversations.filter((c) => c.archived && !c.deleted);
   const deletedConvs = conversations.filter((c) => c.deleted);
@@ -887,7 +885,7 @@ export default function App() {
               )}
             </section>
 
-            {pinnedConvs.length > 0 && (
+            {(pinnedProjects.length > 0 || pinnedConvs.length > 0) && (
               <section>
                 <button
                   type="button"
@@ -900,13 +898,59 @@ export default function App() {
                     <ChevronRight className="h-3 w-3" />
                   )}
                   <Pin className="h-3 w-3 text-ink-subtle" />
-                  <span>Pinned Conversations</span>
+                  <span>Pinned</span>
                 </button>
                 {openSections.pinned && (
                   <div className="space-y-0.5">
+                    {pinnedProjects.map((proj) => (
+                      <div
+                        key={`pin-proj-${proj.id}`}
+                        className={`group/pinp flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] transition ${
+                          proj.path === workspacePath
+                            ? "bg-hover font-medium text-ink-strong"
+                            : "text-ink hover:bg-hover/70"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWorkspacePath(proj.path);
+                            setExpandedProjects((prev) => ({ ...prev, [proj.id]: true }));
+                            setView("chat");
+                            if (window.innerWidth < 1024) setSidebarOpen(false);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          <Folder className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span className="truncate">{proj.name}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePinProject(proj.id);
+                          }}
+                          title="Unpin project"
+                          className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/pinp:inline-flex"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNewChat(proj.path);
+                          }}
+                          title={`New conversation in ${proj.name}`}
+                          className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/pinp:inline-flex"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
                     {pinnedConvs.map((conv) => (
                       <div
-                        key={conv.id}
+                        key={`pin-conv-${conv.id}`}
                         className={`group/pin flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] transition ${
                           view === "chat" && conv.id === activeConvId
                             ? "bg-hover font-medium text-ink-strong"
@@ -923,6 +967,17 @@ export default function App() {
                           className="min-w-0 flex-1 truncate text-left"
                         >
                           {conv.title}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            archiveConv(conv.id, true);
+                          }}
+                          title="Archive"
+                          className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/pin:inline-flex"
+                        >
+                          <Archive className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
@@ -971,7 +1026,7 @@ export default function App() {
               </div>
               {openSections.projects && (
               <div className="space-y-0.5">
-                {activeProjects.map((proj) => {
+                {unpinnedProjects.map((proj) => {
                   const isPublic =
                     proj.id === "public" || proj.name.toLowerCase() === "public";
                   const knownPaths = new Set(activeProjects.map((p) => p.path));
@@ -1209,6 +1264,17 @@ export default function App() {
                                         >
                                           <Pin className="h-3.5 w-3.5 text-ink-muted" />
                                           {conv.pinned ? "Unpin" : "Pin This Conversation"}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            togglePinProject(proj.id);
+                                            setOpenConvMenuId(null);
+                                          }}
+                                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                                        >
+                                          <Pin className="h-3.5 w-3.5 text-ink-muted" />
+                                          {proj.pinned ? "Unpin Project" : "Pin Entire Project"}
                                         </button>
                                         <button
                                           type="button"
