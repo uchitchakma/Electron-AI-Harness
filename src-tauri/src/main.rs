@@ -107,8 +107,17 @@ fn browser_open(
         .get_window("main")
         .ok_or_else(|| "Main window not found".to_string())?;
 
+    let app_for_nav = app.clone();
     let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()))
-        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15");
+        .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15")
+        .on_navigation(move |nav_url| {
+            if nav_url.scheme() == "electron-pick" {
+                let raw = nav_url.as_str().to_string();
+                let _ = app_for_nav.emit("browser-element-picked", raw);
+                return false;
+            }
+            true
+        });
     let wv = window
         .add_child(
             wv_builder,
@@ -176,6 +185,131 @@ fn browser_get_url(app: AppHandle) -> Result<Option<String>, String> {
     Ok(None)
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("URL must start with http:// or https://".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn browser_capture_screenshot(
+    app: AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let win = app
+            .get_window("main")
+            .ok_or_else(|| "Main window not found".to_string())?;
+        let scale = win.scale_factor().unwrap_or(1.0);
+        let win_pos = win
+            .outer_position()
+            .map_err(|e| e.to_string())?;
+        let win_x = win_pos.x as f64 / scale;
+        let win_y = win_pos.y as f64 / scale;
+        let tb = mac_titlebar_offset(&app);
+        let rx = (win_x + x).round() as i32;
+        let ry = (win_y + y + tb).round() as i32;
+        let rw = width.max(100.0).round() as i32;
+        let rh = height.max(100.0).round() as i32;
+        let tmp = std::env::temp_dir().join(format!(
+            "electron_shot_{}.png",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0)
+        ));
+        let region = format!("{rx},{ry},{rw},{rh}");
+        let status = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-R", &region])
+            .arg(&tmp)
+            .status()
+            .map_err(|e| format!("screencapture failed: {e}"))?;
+        if !status.success() {
+            return Err("Screen recording permission needed (System Settings -> Privacy -> Screen Recording).".to_string());
+        }
+        let bytes = std::fs::read(&tmp).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&tmp);
+        // Simple inline base64 encoder (no extra crate dependency)
+        const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+        for chunk in bytes.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TBL[((n >> 18) & 63) as usize] as char);
+            out.push(TBL[((n >> 12) & 63) as usize] as char);
+            out.push(if chunk.len() > 1 { TBL[((n >> 6) & 63) as usize] as char } else { '=' });
+            out.push(if chunk.len() > 2 { TBL[(n & 63) as usize] as char } else { '=' });
+        }
+        return Ok(format!("data:image/png;base64,{out}"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, x, y, width, height);
+        Err("Native screenshot capture is currently macOS-only.".to_string())
+    }
+}
+
+#[tauri::command]
+fn browser_download_url(url: String) -> Result<String, String> {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("URL must start with http:// or https://".to_string());
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let downloads = std::path::Path::new(&home).join("Downloads");
+    let raw_name = url
+        .split('?')
+        .next()
+        .unwrap_or(&url)
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty() && s.contains('.'))
+        .unwrap_or("page.html");
+    let safe_name: String = raw_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let dest = downloads.join(&safe_name);
+    let status = std::process::Command::new("curl")
+        .args(["-fsSL", "-L", "-o"])
+        .arg(&dest)
+        .arg(&url)
+        .status()
+        .map_err(|e| format!("Download failed: {e}"))?;
+    if !status.success() {
+        return Err("Download failed (check URL or network).".to_string());
+    }
+    Ok(dest.to_string_lossy().into_owned())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -186,7 +320,10 @@ fn main() {
             browser_set_visible,
             browser_set_zoom,
             browser_eval,
-            browser_get_url
+            browser_get_url,
+            open_external_url,
+            browser_capture_screenshot,
+            browser_download_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Electron AI Harness");

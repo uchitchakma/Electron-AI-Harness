@@ -3056,6 +3056,16 @@ export default function App() {
         onOpenPlugins={() => setView("plugins")}
         liveBrowser={liveBrowser}
         onLiveBrowserUpdate={setLiveBrowser}
+        onInsertIntoChat={(text) => {
+          setInput((prev) => `${prev ? `${prev}\n` : ""}${text}`);
+          setView("chat");
+          inputRef.current?.focus();
+        }}
+        onAttachScreenshot={(dataUrl) => {
+          setAttachedImages((prev) => [...prev, dataUrl]);
+          setView("chat");
+          inputRef.current?.focus();
+        }}
       />
 
       {editingProjectId && (() => {

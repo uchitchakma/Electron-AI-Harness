@@ -3,10 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Camera,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Download,
   ExternalLink,
   FileCode2,
   FileDiff,
@@ -15,6 +17,7 @@ import {
   Globe,
   Home,
   MessageSquarePlus,
+  MousePointerClick,
   Plus,
   Puzzle,
   RefreshCw,
@@ -180,6 +183,8 @@ export const RightPanel: React.FC<{
   onOpenPlugins: () => void;
   liveBrowser?: LiveBrowserState | null;
   onLiveBrowserUpdate?: (state: LiveBrowserState) => void;
+  onInsertIntoChat?: (text: string) => void;
+  onAttachScreenshot?: (dataUrl: string) => void;
 }> = ({
   open = true,
   onClose,
@@ -190,6 +195,8 @@ export const RightPanel: React.FC<{
   onOpenPlugins,
   liveBrowser,
   onLiveBrowserUpdate,
+  onInsertIntoChat,
+  onAttachScreenshot,
 }) => {
   const [tabs, setTabs] = useState<PanelTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string>("home");
@@ -225,6 +232,189 @@ export const RightPanel: React.FC<{
 
   const [nativeError, setNativeError] = useState<string>("");
   const [browserHeadless, setBrowserHeadless] = useState<boolean>(true);
+  const [pickerActive, setPickerActive] = useState<boolean>(false);
+  const [browserToast, setBrowserToast] = useState<string>("");
+
+  const flashBrowserToast = (msg: string) => {
+    setBrowserToast(msg);
+    window.setTimeout(() => setBrowserToast(""), 2400);
+  };
+
+  // Listen for element selections emitted by the native WKWebView on_navigation interceptor
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    const listenFn = (window as unknown as {
+      __TAURI__?: { event?: { listen?: (ev: string, cb: (e: { payload: string }) => void) => Promise<() => void> } };
+    }).__TAURI__?.event?.listen;
+    if (!listenFn) return;
+    void listenFn("browser-element-picked", (evt) => {
+      try {
+        const u = new URL(evt.payload);
+        const modeParam = u.searchParams.get("mode") || "chat";
+        const tag = u.searchParams.get("tag") || "el";
+        const text = u.searchParams.get("text") || "";
+        const sel = u.searchParams.get("sel") || "";
+        const pageUrl = u.searchParams.get("url") || "";
+        const comment = u.searchParams.get("comment") || "";
+        setPickerActive(false);
+        if (modeParam === "cancel") return;
+        const formatted =
+          modeParam === "comment"
+            ? `Comment on ${pageUrl}:\n> [Element: ${tag}] ${text}${sel ? `\n> Selector: \`${sel}\`` : ""}\n\nComment: "${comment}"\n`
+            : `[Element: ${tag}] ${text}\nURL: ${pageUrl}${sel ? `\nSelector: \`${sel}\`` : ""}\n`;
+        onInsertIntoChat?.(formatted);
+        flashBrowserToast(modeParam === "comment" ? "Comment added to chat" : "Element added to chat");
+      } catch {
+        setPickerActive(false);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onInsertIntoChat]);
+
+  const toggleElementPicker = async () => {
+    if (!isTauriRuntime()) {
+      flashBrowserToast("Select Element works in the desktop app");
+      return;
+    }
+    const next = !pickerActive;
+    setPickerActive(next);
+    if (!next) {
+      await tauriInvoke("browser_eval", { script: "window.__eaiPickerOff && window.__eaiPickerOff();" });
+      return;
+    }
+    const pickerJs = `
+(() => {
+  if (window.__eaiPickerOff) window.__eaiPickerOff();
+  const box = document.createElement('div');
+  box.id = '__eai_pick_box';
+  box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #3b82f6;background:rgba(59,130,246,0.12);border-radius:4px;transition:all 60ms ease;';
+  const bar = document.createElement('div');
+  bar.id = '__eai_pick_bar';
+  bar.style.cssText = 'position:fixed;display:none;z-index:2147483647;background:#fff;border:1px solid #d1d5db;border-radius:999px;padding:3px 6px;box-shadow:0 6px 20px rgba(0,0,0,0.18);font:600 12px/1.2 -apple-system,sans-serif;color:#111;gap:6px;align-items:center;';
+  const btnC = document.createElement('button');
+  btnC.textContent = 'Comment';
+  btnC.style.cssText = 'border:0;background:transparent;padding:4px 8px;border-radius:999px;cursor:pointer;font-weight:600;color:#111;';
+  const sep = document.createElement('span');
+  sep.textContent = '|';
+  sep.style.cssText = 'color:#d1d5db;';
+  const btnA = document.createElement('button');
+  btnA.textContent = 'Add to Chat';
+  btnA.style.cssText = 'border:0;background:transparent;padding:4px 8px;border-radius:999px;cursor:pointer;font-weight:600;color:#2563eb;';
+  const btnX = document.createElement('button');
+  btnX.textContent = '✕';
+  btnX.style.cssText = 'border:0;background:transparent;padding:4px 6px;cursor:pointer;color:#6b7280;';
+  bar.append(btnC, sep, btnA, btnX);
+  document.documentElement.append(box, bar);
+  let locked = null;
+  const selOf = (el) => {
+    if (!el) return '';
+    if (el.id) return '#' + el.id;
+    const cls = (typeof el.className === 'string' ? el.className : '').trim().split(/\\s+/).filter(Boolean).slice(0,2).join('.');
+    return el.tagName.toLowerCase() + (cls ? '.' + cls : '');
+  };
+  const send = (mode, comment) => {
+    if (!locked) return;
+    const p = new URLSearchParams({
+      mode,
+      tag: locked.tagName.toLowerCase(),
+      text: (locked.innerText || locked.getAttribute('alt') || locked.getAttribute('aria-label') || '').replace(/\\s+/g,' ').trim().slice(0,180),
+      sel: selOf(locked),
+      url: location.href,
+      comment: comment || ''
+    });
+    cleanup();
+    location.href = 'electron-pick://select?' + p.toString();
+  };
+  const move = (e) => {
+    if (locked) return;
+    const el = e.target;
+    if (!el || el === box || el === bar || bar.contains(el)) return;
+    const r = el.getBoundingClientRect();
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+  };
+  const click = (e) => {
+    if (bar.contains(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    locked = e.target;
+    const r = locked.getBoundingClientRect();
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+    bar.style.display = 'flex';
+    bar.style.left = Math.max(8, Math.min(window.innerWidth - 220, r.left)) + 'px';
+    bar.style.top = Math.min(window.innerHeight - 44, r.bottom + 8) + 'px';
+  };
+  btnA.onclick = (e) => { e.stopPropagation(); send('chat'); };
+  btnC.onclick = (e) => {
+    e.stopPropagation();
+    const c = window.prompt('Comment on this element:');
+    if (c !== null) send('comment', c);
+  };
+  btnX.onclick = (e) => { e.stopPropagation(); cleanup(); location.href = 'electron-pick://select?mode=cancel'; };
+  const cleanup = () => {
+    document.removeEventListener('mousemove', move, true);
+    document.removeEventListener('click', click, true);
+    box.remove(); bar.remove();
+    window.__eaiPickerOff = null;
+  };
+  document.addEventListener('mousemove', move, true);
+  document.addEventListener('click', click, true);
+  window.__eaiPickerOff = cleanup;
+})();`;
+    await tauriInvoke("browser_eval", { script: pickerJs });
+    flashBrowserToast("Click any element on page");
+  };
+
+  const handleScreenshotToChat = async () => {
+    if (isTauriRuntime()) {
+      const el = nativeSlotRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const tbRect = browserToolbarRef.current?.getBoundingClientRect();
+      const top = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.round(r.top));
+      const shot = await tauriInvoke<string>("browser_capture_screenshot", {
+        x: Math.max(0, Math.round(r.left)),
+        y: top,
+        width: Math.max(100, Math.round(r.width)),
+        height: Math.max(100, Math.round(r.height)),
+      });
+      if (shot) {
+        onAttachScreenshot?.(shot);
+        flashBrowserToast("Screenshot added to chat");
+      } else {
+        flashBrowserToast("Screenshot failed (check Screen Recording permission)");
+      }
+      return;
+    }
+    try {
+      const res = await fetch("/api/browser/frame");
+      const data = await res.json();
+      if (data?.ok && data.screenshot) {
+        onAttachScreenshot?.(data.screenshot);
+        flashBrowserToast("Screenshot added to chat");
+      } else {
+        flashBrowserToast("Open a page first");
+      }
+    } catch {
+      flashBrowserToast("Screenshot unavailable");
+    }
+  };
+
+  const handleDownloadCurrent = async (url: string) => {
+    if (!url) return;
+    if (isTauriRuntime()) {
+      const saved = await tauriInvoke<string>("browser_download_url", { url });
+      flashBrowserToast(saved ? `Saved to Downloads` : "Download failed");
+    } else {
+      window.open(url, "_blank", "noreferrer");
+    }
+  };
 
   useEffect(() => {
     if (isTauriRuntime()) return;
@@ -1726,18 +1916,62 @@ export const RightPanel: React.FC<{
                     </>
                   )}
 
-                  {(liveBrowser?.url || activeTab.committedUrl) && (
-                    <a
-                      href={liveBrowser?.url || activeTab.committedUrl}
-                      target="_blank"
-                      rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadCurrent(activeTab.url || activeTab.committedUrl || "")}
+                    className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                    title="Download current page / file to Downloads"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void toggleElementPicker()}
+                    className={`rounded-md p-1 transition ${
+                      pickerActive
+                        ? "bg-accent-soft text-accent"
+                        : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                    }`}
+                    title="Select element (Comment or Add to Chat)"
+                  >
+                    <MousePointerClick className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleScreenshotToChat()}
+                    className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                    title="Add screenshot to chat"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                  </button>
+
+                  {(liveBrowser?.url || activeTab.url || activeTab.committedUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = liveBrowser?.url || activeTab.url || activeTab.committedUrl || "";
+                        if (!target) return;
+                        if (isTauriRuntime()) {
+                          void tauriInvoke("open_external_url", { url: target });
+                        } else {
+                          window.open(target, "_blank", "noreferrer");
+                        }
+                      }}
                       className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
-                      title="Open in system browser"
+                      title="Open in external browser"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
+                    </button>
                   )}
                 </form>
+
+                {browserToast && (
+                  <div className="shrink-0 border-b border-accent/30 bg-accent-soft px-3 py-1 text-[10px] font-medium text-accent">
+                    {browserToast}
+                  </div>
+                )}
 
                 {isTauriRuntime() ? (
                   <div ref={nativeSlotRef} className="relative flex-1 bg-canvas">
