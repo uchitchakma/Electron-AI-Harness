@@ -62,6 +62,10 @@ import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
 import { OnboardingModal } from "./components/OnboardingModal";
+import {
+  ProjectSettingsModal,
+  type ProjectPermissionSettings,
+} from "./components/ProjectSettingsModal";
 import { useVoiceInput } from "./hooks/useVoiceInput";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
@@ -79,6 +83,8 @@ interface ProjectItem {
   id: string;
   name: string;
   path: string;
+  folders?: string[];
+  permissions?: ProjectPermissionSettings;
   pinned?: boolean;
   deleted?: boolean;
 }
@@ -175,12 +181,17 @@ export default function App() {
   const [openConvMenuId, setOpenConvMenuId] = useState<string | null>(null);
   const [openProjMenuId, setOpenProjMenuId] = useState<string | null>(null);
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
-  const [editProjectName, setEditProjectName] = useState("");
-  const [editProjectPath, setEditProjectPath] = useState("");
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [deletedModalOpen, setDeletedModalOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: "danger" | "accent";
+    onConfirm: () => void;
+  } | null>(null);
   const handlePickProjectFolder = async () => {
     const w = window as unknown as {
       showDirectoryPicker?: () => Promise<{ name: string }>;
@@ -674,22 +685,49 @@ export default function App() {
   };
 
   const softDeleteConv = (id: string) => {
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, deleted: true, pinned: false } : c))
-    );
-    if (activeConvId === id) setActiveConvId(null);
+    const conv = conversations.find((c) => c.id === id);
     setOpenConvMenuId(null);
+    setConfirmAction({
+      title: "Move conversation to Bin?",
+      message: `Are you sure you want to delete "${conv?.title ?? "this conversation"}"? You can restore it later from Bin.`,
+      confirmLabel: "Move to Bin",
+      tone: "danger",
+      onConfirm: () => {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, deleted: true, pinned: false } : c))
+        );
+        if (activeConvId === id) setActiveConvId(null);
+      },
+    });
   };
 
   const restoreConv = (id: string) => {
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, deleted: false, archived: false } : c))
-    );
+    const conv = conversations.find((c) => c.id === id);
+    setConfirmAction({
+      title: "Restore conversation?",
+      message: `Restore "${conv?.title ?? "this conversation"}" back to its project?`,
+      confirmLabel: "Restore",
+      tone: "accent",
+      onConfirm: () => {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, deleted: false, archived: false } : c))
+        );
+      },
+    });
   };
 
   const deleteConvForever = (id: string) => {
-    setConversations((prev) => prev.filter((c) => c.id !== id));
-    if (activeConvId === id) setActiveConvId(null);
+    const conv = conversations.find((c) => c.id === id);
+    setConfirmAction({
+      title: "Permanently delete conversation?",
+      message: `Are you sure you want to permanently delete "${conv?.title ?? "this conversation"}"? This cannot be undone.`,
+      confirmLabel: "Delete Forever",
+      tone: "danger",
+      onConfirm: () => {
+        setConversations((prev) => prev.filter((c) => c.id !== id));
+        if (activeConvId === id) setActiveConvId(null);
+      },
+    });
   };
 
   const togglePinConv = (id: string) => {
@@ -733,21 +771,47 @@ export default function App() {
   const softDeleteProject = (projId: string) => {
     const target = projects.find((p) => p.id === projId);
     if (!target || target.id === "public") return;
-    setProjects((prev) =>
-      prev.map((p) => (p.id === projId ? { ...p, deleted: true, pinned: false } : p))
-    );
-    if (workspacePath === target.path) setWorkspacePath("public");
     setOpenProjMenuId(null);
+    setConfirmAction({
+      title: `Move "${target.name}" to Bin?`,
+      message: "Are you sure you want to delete this project? You can restore it later from Bin.",
+      confirmLabel: "Move to Bin",
+      tone: "danger",
+      onConfirm: () => {
+        setProjects((prev) =>
+          prev.map((p) => (p.id === projId ? { ...p, deleted: true, pinned: false } : p))
+        );
+        if (workspacePath === target.path) setWorkspacePath("public");
+      },
+    });
   };
 
   const restoreProject = (projId: string) => {
-    setProjects((prev) =>
-      prev.map((p) => (p.id === projId ? { ...p, deleted: false } : p))
-    );
+    const target = projects.find((p) => p.id === projId);
+    setConfirmAction({
+      title: `Restore "${target?.name ?? "project"}"?`,
+      message: "This project will reappear in your Projects list.",
+      confirmLabel: "Restore",
+      tone: "accent",
+      onConfirm: () => {
+        setProjects((prev) =>
+          prev.map((p) => (p.id === projId ? { ...p, deleted: false } : p))
+        );
+      },
+    });
   };
 
   const deleteProjectForever = (projId: string) => {
-    setProjects((prev) => prev.filter((p) => p.id !== projId));
+    const target = projects.find((p) => p.id === projId);
+    setConfirmAction({
+      title: `Permanently delete "${target?.name ?? "project"}"?`,
+      message: "Are you sure you want to permanently delete this project? This cannot be undone.",
+      confirmLabel: "Delete Forever",
+      tone: "danger",
+      onConfirm: () => {
+        setProjects((prev) => prev.filter((p) => p.id !== projId));
+      },
+    });
   };
 
   return (
@@ -1131,8 +1195,6 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditProjectName(proj.name);
-                                  setEditProjectPath(proj.path);
                                   setEditingProjectId(proj.id);
                                   setOpenProjMenuId(null);
                                 }}
@@ -2147,92 +2209,67 @@ export default function App() {
         const target = projects.find((p) => p.id === editingProjectId);
         if (!target) return null;
         return (
-          <div
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
-            onClick={() => setEditingProjectId(null)}
-          >
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const nextName = editProjectName.trim() || target.name;
-                const nextPath = editProjectPath.trim() || target.path;
-                setProjects((prev) =>
-                  prev.map((p) =>
-                    p.id === target.id ? { ...p, name: nextName, path: nextPath } : p
+          <ProjectSettingsModal
+            project={target}
+            installedPluginsCount={installedPlugins.length}
+            onClose={() => setEditingProjectId(null)}
+            onSave={(patch) => {
+              setProjects((prev) =>
+                prev.map((p) => (p.id === target.id ? { ...p, ...patch } : p))
+              );
+              if (workspacePath === target.path) setWorkspacePath(patch.path);
+              if (patch.path !== target.path) {
+                setConversations((prev) =>
+                  prev.map((c) =>
+                    c.projectPath === target.path ? { ...c, projectPath: patch.path } : c
                   )
                 );
-                if (workspacePath === target.path) setWorkspacePath(nextPath);
-                if (nextPath !== target.path) {
-                  setConversations((prev) =>
-                    prev.map((c) =>
-                      c.projectPath === target.path ? { ...c, projectPath: nextPath } : c
-                    )
-                  );
-                }
-                setEditingProjectId(null);
-              }}
-              className="w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h4 className="text-base font-semibold text-ink-strong">Project Settings</h4>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    Rename or change the linked folder for this project.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingProjectId(null)}
-                  className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
-                  aria-label="Close"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="space-y-2.5">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-strong">
-                    Project Name
-                  </label>
-                  <input
-                    autoFocus
-                    value={editProjectName}
-                    onChange={(e) => setEditProjectName(e.target.value)}
-                    disabled={target.id === "public"}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong focus:border-accent focus:outline-none disabled:opacity-60"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-ink-strong">
-                    Project Folder
-                  </label>
-                  <input
-                    value={editProjectPath}
-                    onChange={(e) => setEditProjectPath(e.target.value)}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong focus:border-accent focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditingProjectId(null)}
-                  className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg"
-                >
-                  Save
-                </button>
-              </div>
-            </form>
-          </div>
+              }
+            }}
+          />
         );
       })()}
+
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-semibold text-ink-strong">{confirmAction.title}</h4>
+            <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+              {confirmAction.message}
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  fn();
+                }}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-medium text-white shadow-sm transition ${
+                  confirmAction.tone === "danger"
+                    ? "bg-red-600 hover:bg-red-700"
+                    : "bg-accent hover:opacity-90"
+                }`}
+              >
+                {confirmAction.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {renamingConvId && (
         <div
@@ -2374,13 +2411,21 @@ export default function App() {
                 {deletedProjects.length + deletedConvs.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setProjects((prev) => prev.filter((p) => !p.deleted));
-                      setConversations((prev) => prev.filter((c) => !c.deleted));
-                    }}
+                    onClick={() =>
+                      setConfirmAction({
+                        title: "Empty Bin?",
+                        message: `Are you sure you want to permanently delete all ${deletedProjects.length + deletedConvs.length} items in Bin? This cannot be undone.`,
+                        confirmLabel: "Empty Bin",
+                        tone: "danger",
+                        onConfirm: () => {
+                          setProjects((prev) => prev.filter((p) => !p.deleted));
+                          setConversations((prev) => prev.filter((c) => !c.deleted));
+                        },
+                      })
+                    }
                     className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-red-500 hover:border-red-500/50"
                   >
-                    Empty Trash
+                    Empty Bin
                   </button>
                 )}
                 <button
