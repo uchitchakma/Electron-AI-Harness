@@ -11,6 +11,7 @@ export interface ModelProfile {
   api_key?: string;
   bundled: boolean;
   context_length: number;
+  enabled?: boolean;
 }
 
 export type Role = "system" | "user" | "assistant" | "tool";

@@ -1222,7 +1222,7 @@ export default function App() {
                     {modelMenuOpen && (
                       <div className="absolute bottom-9 left-0 z-20 flex max-h-96 w-64 flex-col rounded-xl border border-line bg-card p-1.5 shadow-xl">
                         <div className="max-h-72 overflow-y-auto pr-0.5">
-                          {groupModelsByProvider(models).map((group, gi) => (
+                          {groupModelsByProvider(models.filter((m) => m.enabled !== false)).map((group, gi) => (
                             <div
                               key={group.provider}
                               className={gi > 0 ? "mt-1.5 border-t border-line/60 pt-1.5" : ""}
@@ -1466,6 +1466,19 @@ export default function App() {
         onRemoveModel={(id) => {
           setModels((prev) => prev.filter((m) => m.id !== id));
           if (activeModelId === id) setActiveModelId(BUNDLED_MODEL.id);
+        }}
+        onToggleModel={(id) => {
+          setModels((prev) => {
+            const next = prev.map((m) =>
+              m.id === id ? { ...m, enabled: m.enabled === false } : m
+            );
+            const toggled = next.find((m) => m.id === id);
+            if (toggled && toggled.enabled === false && activeModelId === id) {
+              const fallback = next.find((m) => m.enabled !== false);
+              if (fallback) setActiveModelId(fallback.id);
+            }
+            return next;
+          });
         }}
         onWorkspaceChange={setWorkspacePath}
       />
