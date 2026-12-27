@@ -834,7 +834,13 @@ export default function App() {
           <div className="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={() =>
+                setSidebarOpen((v) => {
+                  const next = !v;
+                  if (next && window.innerWidth < 1024) setInspectorOpen(false);
+                  return next;
+                })
+              }
               className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
               aria-label="Toggle sidebar"
             >
@@ -888,7 +894,13 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setInspectorOpen((v) => !v)}
+              onClick={() =>
+                setInspectorOpen((v) => {
+                  const next = !v;
+                  if (next && window.innerWidth < 1024) setSidebarOpen(false);
+                  return next;
+                })
+              }
               className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
               aria-label="Toggle inspector"
             >
@@ -1168,6 +1180,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setAttachMenuOpen(false);
+                            if (window.innerWidth < 1024) setSidebarOpen(false);
                             setInspectorOpen(true);
                           }}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
