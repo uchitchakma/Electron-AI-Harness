@@ -2280,6 +2280,7 @@ export default function App() {
                           <MessageRow
                             message={msg}
                             showStepsVerbose={settings.conversationSteps === "verbose"}
+                            onOpenVault={() => setVaultOpen(true)}
                           />
                         </div>
                       );

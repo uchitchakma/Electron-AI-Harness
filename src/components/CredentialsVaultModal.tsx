@@ -31,7 +31,7 @@ export function buildVaultSummaryForPrompt(projectPath?: string): string {
   const sharedNote = (notes["__shared__"] ?? "").trim();
 
   if (!projectNote && !sharedNote) {
-    return `\n\nCredentials Vault: Electron AI Harness includes a built-in note-style Credentials Vault (top-bar Key icon or + Add Context → Credentials Vault) where the user can paste SSH details, FTP logins, WordPress App Passwords, API keys, or .env notes once and reuse them across every chat in the project. The vault is currently empty — if you need credentials, ask the user to paste them into the Credentials Vault.`;
+    return `\n\nCredentials Vault: Electron AI Harness includes a built-in note-style Credentials Vault where the user can paste SSH details, FTP logins, WordPress App Passwords, API keys, or .env notes once and reuse them across every chat in the project. The vault is currently empty. Whenever you need credentials, warn the user NOT to paste raw secrets into chat and include the exact token [[OPEN_VAULT]] on its own line so the harness renders a clickable "Add Credential" button for them.`;
   }
 
   const blocks: string[] = [];

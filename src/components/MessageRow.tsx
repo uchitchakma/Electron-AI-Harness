@@ -12,6 +12,7 @@ import {
   FolderSearch,
   GitBranch,
   Globe,
+  KeyRound,
   Search,
   Terminal,
   ThumbsDown,
@@ -452,9 +453,14 @@ function downloadMedia(url: string, filename: string) {
   triggerMediaDownload(url, filename);
 }
 
-export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean }> = ({
+export const MessageRow: React.FC<{
+  message: Message;
+  showStepsVerbose?: boolean;
+  onOpenVault?: () => void;
+}> = ({
   message,
   showStepsVerbose = false,
+  onOpenVault,
 }) => {
   const [thoughtOpen, setThoughtOpen] = useState(showStepsVerbose);
   const [copied, setCopied] = useState(false);
@@ -563,7 +569,29 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
         );
       })()}
 
-      {message.content && <SimpleMarkdown content={message.content} />}
+      {message.content && (() => {
+        const hasVaultAction = message.content.includes("[[OPEN_VAULT]]");
+        const cleanContent = hasVaultAction
+          ? message.content.replace(/\[\[OPEN_VAULT\]\]/g, "").trim()
+          : message.content;
+        return (
+          <>
+            {cleanContent && <SimpleMarkdown content={cleanContent} />}
+            {hasVaultAction && onOpenVault && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenVault}
+                  className="inline-flex items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent shadow-sm transition hover:bg-accent hover:text-accent-fg"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Add Credential</span>
+                </button>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {(() => {
         const explicit = message.media ?? [];
