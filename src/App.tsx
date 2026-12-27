@@ -419,6 +419,7 @@ export default function App() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -2472,10 +2473,54 @@ export default function App() {
                       <ChevronDown className="h-3 w-3 text-ink-subtle" />
                     </button>
 
-                    {modelMenuOpen && (
-                      <div className="absolute bottom-9 left-0 z-20 flex max-h-96 w-64 flex-col rounded-xl border border-line bg-card p-1.5 shadow-xl">
-                        <div className="max-h-72 overflow-y-auto pr-0.5">
-                          {groupModelsByProvider(models.filter((m) => m.enabled !== false)).map((group, gi) => (
+                    {modelMenuOpen && (() => {
+                      const q = modelSearch.trim().toLowerCase();
+                      const filteredModels = models
+                        .filter((m) => m.enabled !== false)
+                        .filter((m) => {
+                          if (!q) return true;
+                          return (
+                            m.name.toLowerCase().includes(q) ||
+                            m.subtitle.toLowerCase().includes(q) ||
+                            (m.model_id ?? "").toLowerCase().includes(q) ||
+                            (m.base_url ?? "").toLowerCase().includes(q)
+                          );
+                        });
+                      const groups = groupModelsByProvider(filteredModels);
+                      return (
+                      <div className="absolute bottom-9 left-0 z-20 flex max-h-96 w-72 flex-col rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                        <div className="relative mb-1.5 px-0.5 pt-0.5">
+                          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-subtle" />
+                          <input
+                            autoFocus
+                            value={modelSearch}
+                            onChange={(e) => setModelSearch(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setModelMenuOpen(false);
+                                setModelSearch("");
+                              }
+                            }}
+                            placeholder="Search models…"
+                            className="w-full rounded-lg border border-line bg-canvas py-1.5 pl-8 pr-7 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                          />
+                          {modelSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setModelSearch("")}
+                              className="absolute right-2 top-2 rounded p-0.5 text-ink-subtle hover:text-ink-strong"
+                              aria-label="Clear model search"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="max-h-64 overflow-y-auto pr-0.5">
+                          {groups.length === 0 ? (
+                            <p className="px-2.5 py-4 text-center text-xs text-ink-subtle">
+                              No models match "{modelSearch}".
+                            </p>
+                          ) : groups.map((group, gi) => (
                             <div
                               key={group.provider}
                               className={gi > 0 ? "mt-1.5 border-t border-line/60 pt-1.5" : ""}
@@ -2490,6 +2535,7 @@ export default function App() {
                                   onClick={() => {
                                     setActiveModelId(m.id);
                                     setModelMenuOpen(false);
+                                    setModelSearch("");
                                   }}
                                   className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition ${
                                     m.id === activeModel.id
@@ -2522,6 +2568,7 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setModelMenuOpen(false);
+                            setModelSearch("");
                             openSettings("models");
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-hover"
@@ -2530,7 +2577,8 @@ export default function App() {
                           Add or manage models
                         </button>
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
 
                   {/* Right: Mode selector, mic, circular send button */}
