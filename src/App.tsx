@@ -802,52 +802,6 @@ export default function App() {
                 </button>
               </div>
               {openSections.projects && (
-              <>
-              {addingProject && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const p = newProjectPath.trim() || ".";
-                    const n = newProjectName.trim() || projectNameFromPath(p);
-                    const item: ProjectItem = { id: uid(), name: n, path: p };
-                    setProjects((prev) => [...prev, item]);
-                    setWorkspacePath(item.path);
-                    setNewProjectName("");
-                    setNewProjectPath("");
-                    setAddingProject(false);
-                  }}
-                  className="mb-1.5 space-y-1.5 rounded-lg border border-line bg-card/80 p-2"
-                >
-                  <input
-                    value={newProjectName}
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    placeholder="Project name"
-                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 text-[11px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-                    autoFocus
-                  />
-                  <input
-                    value={newProjectPath}
-                    onChange={(e) => setNewProjectPath(e.target.value)}
-                    placeholder="/path/to/project"
-                    className="w-full rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[10px] text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
-                  />
-                  <div className="flex justify-end gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setAddingProject(false)}
-                      className="rounded px-2 py-0.5 text-[10px] text-ink-muted hover:bg-hover"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="rounded bg-accent px-2 py-0.5 text-[10px] font-medium text-accent-fg"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </form>
-              )}
               <div className="space-y-0.5">
                 {projects.map((proj) => (
                   <button
@@ -873,7 +827,6 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              </>
               )}
             </section>
 
@@ -1557,6 +1510,87 @@ export default function App() {
         mode={mode}
         onOpenPlugins={() => setView("plugins")}
       />
+
+      {addingProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onClick={() => setAddingProject(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const p = newProjectPath.trim() || ".";
+              const n = newProjectName.trim() || projectNameFromPath(p);
+              const item: ProjectItem = { id: uid(), name: n, path: p };
+              setProjects((prev) => [...prev, item]);
+              setWorkspacePath(item.path);
+              setNewProjectName("");
+              setNewProjectPath("");
+              setAddingProject(false);
+            }}
+            className="w-full max-w-md space-y-3 rounded-2xl border border-line bg-card p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-base font-semibold text-ink-strong">Add Project</h4>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Link a workspace folder to keep conversations and files organized.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddingProject(false)}
+                className="rounded-lg p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-strong">
+                  Project Name
+                </label>
+                <input
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="e.g. My App"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-ink-strong">
+                  Folder Path
+                </label>
+                <input
+                  value={newProjectPath}
+                  onChange={(e) => setNewProjectPath(e.target.value)}
+                  placeholder="/path/to/project"
+                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setAddingProject(false)}
+                className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:bg-hover"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-fg shadow-sm transition hover:opacity-90"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Project
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {addingOrg && (
         <div
