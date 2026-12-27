@@ -321,6 +321,7 @@ export interface TeamMember {
   connectedTo: string[];
   locked?: boolean;
   avatar?: string;
+  modelId?: string;
 }
 
 export interface MainAgentPermissions {

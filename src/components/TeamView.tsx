@@ -6,6 +6,8 @@ import {
   Building2,
   ChevronDown,
   Mic,
+  Cpu,
+  Globe,
   Plus,
   Shield,
   Sparkles,
@@ -35,7 +37,10 @@ interface TeamViewProps {
   organization: Organization;
   activeTeamId: string;
   messages: TeamMessage[];
+  models: ModelProfile[];
   activeModel: ModelProfile;
+  onSelectModel: (id: string) => void;
+  onOpenModels: () => void;
   workspacePath: string;
   mode: AgentMode;
   canDeleteOrg: boolean;
@@ -50,7 +55,10 @@ export const TeamView: React.FC<TeamViewProps> = ({
   organization,
   activeTeamId,
   messages,
+  models,
   activeModel,
+  onSelectModel,
+  onOpenModels,
   workspacePath,
   mode,
   canDeleteOrg,
@@ -71,6 +79,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [running, setRunning] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState<string>("all");
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
 
   const teams = organization.teams;
   const allAgents = teams.flatMap((t) =>
@@ -183,6 +192,32 @@ export const TeamView: React.FC<TeamViewProps> = ({
       reader.readAsDataURL(file);
     };
     input.click();
+  };
+
+  const enabledModels = models.filter((m) => m.enabled !== false);
+  const resolveAgentModel = (member?: TeamMember): ModelProfile => {
+    if (member?.modelId) {
+      const found = models.find((m) => m.id === member.modelId);
+      if (found) return found;
+    }
+    return activeModel;
+  };
+  const composerModel = selectedEntry ? resolveAgentModel(selectedEntry.member) : activeModel;
+
+  const handleUpdateAgentModel = (teamId: string, memberId: string, modelId?: string) => {
+    onUpdateOrg((org) => ({
+      ...org,
+      teams: org.teams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              members: t.members.map((m) =>
+                m.id === memberId ? { ...m, modelId: modelId || undefined } : m
+              ),
+            }
+          : t
+      ),
+    }));
   };
 
   const handleUpdateAgentName = (teamId: string, memberId: string, name: string) => {
@@ -347,13 +382,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
         const history: Message[] = [
           { id: uid(), role: "user", content: promptText, created_at: new Date().toISOString() },
         ];
-        const reply = await sendTurn({ model: activeModel, workspacePath, history, mode });
+        const targetModel = resolveAgentModel(directTarget.member);
+        const reply = await sendTurn({ model: targetModel, workspacePath, history, mode });
         const clean = reply.content.trim() || "(no update)";
         onAddMessage({
           id: uid(),
           memberId: directTarget.member.id,
           memberName: directTarget.member.name,
-          memberRole: `${directTarget.team.name} · ${directTarget.member.role}`,
+          memberRole: `${directTarget.team.name} · ${directTarget.member.role} · ${targetModel.name}`,
           targetMemberId: "user",
           targetName: "You",
           content: clean,
@@ -408,14 +444,15 @@ export const TeamView: React.FC<TeamViewProps> = ({
         const history: Message[] = [
           { id: uid(), role: "user", content: promptText, created_at: new Date().toISOString() },
         ];
-        const reply = await sendTurn({ model: activeModel, workspacePath, history, mode });
+        const memberModel = resolveAgentModel(member);
+        const reply = await sendTurn({ model: memberModel, workspacePath, history, mode });
         const clean = reply.content.trim() || "(no update)";
         transcript.push(`${member.name} (${member.role}): ${clean}`);
         onAddMessage({
           id: uid(),
           memberId: member.id,
           memberName: member.name,
-          memberRole: `${targetTeam.name} · ${member.role}`,
+          memberRole: `${targetTeam.name} · ${member.role} · ${memberModel.name}`,
           targetMemberId: nextMember?.id ?? "user",
           targetName: nextMember ? nextMember.name : "All Agents",
           content: clean,
@@ -649,7 +686,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
               className="max-h-40 w-full resize-none bg-transparent text-[14px] text-ink-strong placeholder:text-ink-subtle focus:outline-none"
             />
             <div className="mt-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="relative flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setSubView("manage")}
@@ -659,17 +696,121 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 >
                   <Plus className="h-4 w-4" />
                 </button>
-                <span className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong">
-                  {activeModel.bundled ? (
+                <button
+                  type="button"
+                  onClick={() => setModelMenuOpen((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
+                  title={
+                    selectedEntry
+                      ? `Change model for ${selectedEntry.member.name}`
+                      : "Change default model"
+                  }
+                >
+                  {composerModel.bundled ? (
                     <ElectronLogo className="h-4 w-4 shrink-0" />
                   ) : (
                     <Sparkles className="h-3.5 w-3.5 text-accent" />
                   )}
-                  <span>{activeModel.name}</span>
-                  {activeModel.bundled && (
+                  <span>{composerModel.name}</span>
+                  {composerModel.bundled && (
                     <span className="font-normal text-ink-muted">3.23B · SFT v8</span>
                   )}
-                </span>
+                  <ChevronDown className="h-3 w-3 text-ink-subtle" />
+                </button>
+
+                {modelMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setModelMenuOpen(false)}
+                    />
+                    <div className="absolute bottom-9 left-0 z-30 w-64 rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                      <div className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        {selectedEntry
+                          ? `Model for ${selectedEntry.member.name}`
+                          : "Default Organization Model"}
+                      </div>
+                      <div className="max-h-64 space-y-0.5 overflow-y-auto pr-0.5">
+                        {selectedEntry && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleUpdateAgentModel(
+                                selectedEntry.team.id,
+                                selectedEntry.member.id,
+                                undefined
+                              );
+                              setModelMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                              !selectedEntry.member.modelId
+                                ? "bg-accent-soft font-medium text-ink-strong"
+                                : "text-ink hover:bg-hover"
+                            }`}
+                          >
+                            <span>Use default ({activeModel.name})</span>
+                          </button>
+                        )}
+                        {enabledModels.map((m) => {
+                          const isSelected = selectedEntry
+                            ? selectedEntry.member.modelId === m.id
+                            : activeModel.id === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                if (selectedEntry) {
+                                  handleUpdateAgentModel(
+                                    selectedEntry.team.id,
+                                    selectedEntry.member.id,
+                                    m.id
+                                  );
+                                } else {
+                                  onSelectModel(m.id);
+                                }
+                                setModelMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${
+                                isSelected
+                                  ? "bg-accent-soft text-ink-strong"
+                                  : "text-ink hover:bg-hover"
+                              }`}
+                            >
+                              {m.bundled ? (
+                                <ElectronLogo className="h-4 w-4 shrink-0" />
+                              ) : m.kind === "local_gguf" ? (
+                                <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
+                              ) : (
+                                <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-medium text-ink-strong">
+                                  {m.name}
+                                </div>
+                                <div className="truncate text-[10px] text-ink-muted">
+                                  {m.subtitle}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="my-1 border-t border-line" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModelMenuOpen(false);
+                          onOpenModels();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-hover"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add or manage models
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -1188,6 +1329,27 @@ export const TeamView: React.FC<TeamViewProps> = ({
                             </>
                           )}
                         </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-medium text-ink-subtle">Model</span>
+                        <select
+                          value={m.modelId ?? ""}
+                          onChange={(e) =>
+                            handleUpdateAgentModel(
+                              modalTeam.id,
+                              m.id,
+                              e.target.value || undefined
+                            )
+                          }
+                          className="max-w-[240px] rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
+                        >
+                          <option value="">Default ({activeModel.name})</option>
+                          {enabledModels.map((mod) => (
+                            <option key={mod.id} value={mod.id}>
+                              {mod.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <textarea
                         rows={2}

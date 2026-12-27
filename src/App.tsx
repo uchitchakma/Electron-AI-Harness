@@ -1024,7 +1024,10 @@ export default function App() {
                 organization={currentOrg}
                 activeTeamId={activeTeamId}
                 messages={teamMessages}
+                models={models}
                 activeModel={activeModel}
+                onSelectModel={setActiveModelId}
+                onOpenModels={() => openSettings("models")}
                 workspacePath={workspacePath}
                 mode={mode}
                 canDeleteOrg={orgs.length > 1}
