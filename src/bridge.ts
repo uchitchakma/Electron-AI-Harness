@@ -21,8 +21,10 @@ export function isTauriRuntime(): boolean {
  */
 export function resolveApiBaseUrl(baseUrl: string): string {
   const clean = baseUrl.trim().replace(/\/+$/, "");
-  if (!isTauriRuntime() && /^https:\/\/opencode\.ai\/zen\/v1$/i.test(clean)) {
-    return "/api/opencode";
+  if (!isTauriRuntime()) {
+    if (/^https:\/\/opencode\.ai\/zen\/v1$/i.test(clean)) return "/api/opencode";
+    if (/^https:\/\/api\.anthropic\.com\/v1$/i.test(clean)) return "/api/anthropic";
+    if (/^https:\/\/api\.perplexity\.ai$/i.test(clean)) return "/api/perplexity";
   }
   return clean;
 }

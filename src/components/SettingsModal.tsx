@@ -53,31 +53,22 @@ export type SettingsTab =
 
 const PROVIDER_DEFS = [
   {
-    id: "opencode",
-    name: "OpenCode Zen",
-    description: "Free & fast coding models via OpenCode Zen",
-    baseUrl: "https://opencode.ai/zen/v1",
-    placeholder: "oc_sk_...",
+    id: "openai",
+    name: "OpenAI (ChatGPT)",
+    description: "GPT-5, GPT-4.1, GPT-4o, o3 & o4-mini",
+    baseUrl: "https://api.openai.com/v1",
+    placeholder: "sk-...",
     authType: "api_key" as const,
-    authLabel: "OpenCode API Key",
+    authLabel: "OpenAI API Key",
   },
   {
-    id: "groq",
-    name: "Groq",
-    description: "Ultra-fast Llama & GPT-OSS inference",
-    baseUrl: "https://api.groq.com/openai/v1",
-    placeholder: "gsk_...",
+    id: "anthropic",
+    name: "Anthropic (Claude)",
+    description: "Claude Opus, Sonnet & Haiku via OpenAI-compat API",
+    baseUrl: "https://api.anthropic.com/v1",
+    placeholder: "sk-ant-...",
     authType: "api_key" as const,
-    authLabel: "Groq API Key",
-  },
-  {
-    id: "openrouter",
-    name: "OpenRouter",
-    description: "Unified gateway to 200+ free & paid models",
-    baseUrl: "https://openrouter.ai/api/v1",
-    placeholder: "sk-or-...",
-    authType: "api_key" as const,
-    authLabel: "OpenRouter API Key",
+    authLabel: "Anthropic API Key",
   },
   {
     id: "gemini",
@@ -89,19 +80,100 @@ const PROVIDER_DEFS = [
     authLabel: "Gemini API Key",
   },
   {
-    id: "openai",
-    name: "OpenAI",
-    description: "GPT-4o, o3-mini, and GPT-5 family",
-    baseUrl: "https://api.openai.com/v1",
+    id: "openrouter",
+    name: "OpenRouter",
+    description: "Unified gateway to 200+ free & paid models",
+    baseUrl: "https://openrouter.ai/api/v1",
+    placeholder: "sk-or-...",
+    authType: "api_key" as const,
+    authLabel: "OpenRouter API Key",
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    description: "Ultra-fast free & paid Llama, Qwen & GPT-OSS",
+    baseUrl: "https://api.groq.com/openai/v1",
+    placeholder: "gsk_...",
+    authType: "api_key" as const,
+    authLabel: "Groq API Key",
+  },
+  {
+    id: "xai",
+    name: "xAI (Grok)",
+    description: "Grok reasoning & coding models",
+    baseUrl: "https://api.x.ai/v1",
+    placeholder: "xai-...",
+    authType: "api_key" as const,
+    authLabel: "xAI API Key",
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek",
+    description: "DeepSeek Chat & Reasoner (V3 / R1)",
+    baseUrl: "https://api.deepseek.com/v1",
     placeholder: "sk-...",
     authType: "api_key" as const,
-    authLabel: "OpenAI API Key",
+    authLabel: "DeepSeek API Key",
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    description: "Mistral Large, Small & Codestral",
+    baseUrl: "https://api.mistral.ai/v1",
+    placeholder: "API key",
+    authType: "api_key" as const,
+    authLabel: "Mistral API Key",
+  },
+  {
+    id: "together",
+    name: "Together AI",
+    description: "Open-weight Llama, Qwen & DeepSeek hosting",
+    baseUrl: "https://api.together.xyz/v1",
+    placeholder: "API key",
+    authType: "api_key" as const,
+    authLabel: "Together API Key",
+  },
+  {
+    id: "fireworks",
+    name: "Fireworks AI",
+    description: "Low-latency open models & function calling",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    placeholder: "fw_...",
+    authType: "api_key" as const,
+    authLabel: "Fireworks API Key",
+  },
+  {
+    id: "perplexity",
+    name: "Perplexity",
+    description: "Sonar web-grounded search & reasoning models",
+    baseUrl: "https://api.perplexity.ai",
+    placeholder: "pplx-...",
+    authType: "api_key" as const,
+    authLabel: "Perplexity API Key",
+  },
+  {
+    id: "opencode",
+    name: "OpenCode Zen",
+    description: "Requires OpenCode Go for external API apps",
+    baseUrl: "https://opencode.ai/zen/v1",
+    placeholder: "oc_sk_...",
+    authType: "api_key" as const,
+    authLabel: "OpenCode API Key",
   },
   {
     id: "ollama",
     name: "Ollama (Local)",
-    description: "Run open models on your machine",
+    description: "Run open models offline on your machine",
     baseUrl: "http://localhost:11434/v1",
+    placeholder: "No key required",
+    authType: "local" as const,
+    authLabel: "Local Server URL",
+  },
+  {
+    id: "lmstudio",
+    name: "LM Studio (Local)",
+    description: "Run local GGUF models via LM Studio server",
+    baseUrl: "http://localhost:1234/v1",
     placeholder: "No key required",
     authType: "local" as const,
     authLabel: "Local Server URL",
@@ -1177,12 +1249,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     const labelFor = (m: ModelProfile) => {
                       if (m.bundled || m.kind === "local_gguf") return "Built-in";
                       const url = (m.base_url ?? "").toLowerCase();
-                      if (url.includes("opencode.ai")) return "OpenCode Zen";
-                      if (url.includes("api.groq.com")) return "Groq";
-                      if (url.includes("openrouter.ai")) return "OpenRouter";
+                      if (url.includes("api.openai.com")) return "OpenAI (ChatGPT)";
+                      if (url.includes("api.anthropic.com")) return "Anthropic (Claude)";
                       if (url.includes("generativelanguage.googleapis.com")) return "Google Gemini";
-                      if (url.includes("api.openai.com")) return "OpenAI";
-                      if (url.includes("11434")) return "Ollama";
+                      if (url.includes("openrouter.ai")) return "OpenRouter";
+                      if (url.includes("api.groq.com")) return "Groq";
+                      if (url.includes("api.x.ai")) return "xAI (Grok)";
+                      if (url.includes("api.deepseek.com")) return "DeepSeek";
+                      if (url.includes("api.mistral.ai")) return "Mistral";
+                      if (url.includes("api.together.xyz")) return "Together AI";
+                      if (url.includes("api.fireworks.ai")) return "Fireworks AI";
+                      if (url.includes("api.perplexity.ai")) return "Perplexity";
+                      if (url.includes("opencode.ai")) return "OpenCode Zen";
+                      if (url.includes("11434")) return "Ollama (Local)";
+                      if (url.includes("1234")) return "LM Studio (Local)";
                       const parts = m.subtitle.split("·").map((s) => s.trim()).filter(Boolean);
                       return parts.length > 1 ? parts[parts.length - 1] : "Custom";
                     };
@@ -1623,7 +1703,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid max-h-[60vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {PROVIDER_DEFS.map((prov) => {
                     const alreadyConnected = connectedProviders.includes(prov.id);
                     return (

@@ -768,6 +768,16 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api\/opencode/, ""),
       },
+      "/api/anthropic": {
+        target: "https://api.anthropic.com/v1",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/anthropic/, ""),
+      },
+      "/api/perplexity": {
+        target: "https://api.perplexity.ai",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/perplexity/, ""),
+      },
     },
   },
   build: {
