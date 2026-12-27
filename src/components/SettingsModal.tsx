@@ -36,6 +36,12 @@ import {
 import { resolveApiBaseUrl, uid } from "../bridge";
 import { ElectronLogo } from "./ElectronLogo";
 import { getOsGuide } from "./OnboardingModal";
+import {
+  loadNotificationPrefs,
+  saveNotificationPrefs,
+  sendHarnessNotification,
+  type NotificationPrefs,
+} from "../notifications";
 
 export type SettingsTab =
   | "general"
@@ -305,6 +311,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenOnboarding,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => loadNotificationPrefs());
+  const [notifTestStatus, setNotifTestStatus] = useState<string>("");
+
+  const updateNotifPref = (patch: Partial<NotificationPrefs>) => {
+    setNotifPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveNotificationPrefs(next);
+      return next;
+    });
+  };
   const [mobileSubpageOpen, setMobileSubpageOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -844,7 +860,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {tab === "permissions" &&
                   "Control how Electron AI Harness runs commands and edits files."}
                 {tab === "environments" && "Manage workspace root and local runtime settings."}
-                {["voice", "shortcuts", "notifications", "usage", "browser"].includes(tab) &&
+                {tab === "notifications" && "Manage your notification preferences."}
+                {["voice", "shortcuts", "usage", "browser"].includes(tab) &&
                   "Local harness preferences for Electron AI."}
               </p>
             </div>
@@ -1635,7 +1652,156 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {["voice", "shortcuts", "notifications", "usage", "browser"].includes(tab) && (
+            {tab === "notifications" && (
+              <div className="space-y-5">
+                {/* General */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-muted">General</div>
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-card/70 px-4 py-3.5">
+                    <div>
+                      <div className="text-sm font-medium text-ink-strong">
+                        Enable notifications for agent
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        Show system notifications when your action is needed or the agent finishes.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={notifPrefs.enabled}
+                      onClick={() => {
+                        const next = !notifPrefs.enabled;
+                        updateNotifPref({ enabled: next });
+                        if (next && typeof Notification !== "undefined" && Notification.permission === "default") {
+                          void Notification.requestPermission();
+                        }
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                        notifPrefs.enabled ? "bg-accent" : "bg-line"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform ${
+                          notifPrefs.enabled ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sound */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-muted">Sound</div>
+                  <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">
+                          Enable sounds for agent
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          Play a sound when your action is needed or the agent finishes.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={notifPrefs.sound}
+                        onClick={() => updateNotifPref({ sound: !notifPrefs.sound })}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                          notifPrefs.sound ? "bg-accent" : "bg-line"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform ${
+                            notifPrefs.sound ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+                      <div>
+                        <div className="text-sm font-medium text-ink-strong">Volume</div>
+                        <div className="text-xs text-ink-muted">
+                          Set the volume of agent sounds.
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={notifPrefs.volume}
+                          onChange={(e) => updateNotifPref({ volume: Number(e.target.value) })}
+                          className="h-1.5 w-28 cursor-pointer accent-[var(--accent)]"
+                        />
+                        <span className="w-9 text-right font-mono text-xs text-ink-strong">
+                          {notifPrefs.volume}%
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* System Preferences */}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-muted">Notifications</div>
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-card/70 px-4 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-ink-strong">
+                        Notification settings
+                      </div>
+                      <div className="text-xs text-ink-muted">
+                        To modify notification settings, open your operating system&apos;s system preferences.
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = sendHarnessNotification(
+                            "test",
+                            "Electron AI Harness",
+                            "Agent notifications are working!"
+                          );
+                          setNotifTestStatus(
+                            ok ? "Test notification sent" : "Played test sound"
+                          );
+                          window.setTimeout(() => setNotifTestStatus(""), 2500);
+                        }}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+                      >
+                        Test
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof Notification !== "undefined" && Notification.permission === "default") {
+                            void Notification.requestPermission();
+                          }
+                          const api = (window as unknown as {
+                            __TAURI__?: { core?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } };
+                          }).__TAURI__?.core?.invoke;
+                          if (api) {
+                            void api("open_external_url", {
+                              url: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+                            }).catch(() => {});
+                          }
+                        }}
+                        className="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-medium text-ink-strong hover:border-accent"
+                      >
+                        Open System Preferences
+                      </button>
+                    </div>
+                  </div>
+                  {notifTestStatus && (
+                    <div className="text-xs font-medium text-accent">{notifTestStatus}</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {["voice", "shortcuts", "usage", "browser"].includes(tab) && (
               <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
                 This panel is ready to wire up to the Rust harness core as you add{" "}
                 <span className="font-medium text-ink-strong">{tab}</span> features.

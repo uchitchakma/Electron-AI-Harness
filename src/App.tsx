@@ -78,6 +78,7 @@ import {
 } from "./components/ProjectSettingsModal";
 import { useVoiceInput } from "./hooks/useVoiceInput";
 import { BUILTIN_SKILLS } from "./skills";
+import { sendHarnessNotification } from "./notifications";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_ACTIVE_MODEL = "eai_harness_active_model_v1";
@@ -902,6 +903,7 @@ export default function App() {
         )
       );
       const summary = reply.content.replace(/\s+/g, " ").trim().slice(0, 90) || "Completed";
+      sendHarnessNotification("automation", `Automation: ${item.name}`, summary);
       setAutomations((prev) =>
         prev.map((a) =>
           a.id === item.id
