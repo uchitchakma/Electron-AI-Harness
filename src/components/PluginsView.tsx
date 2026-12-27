@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Check, Loader2, Plug, Plus, Search, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, Loader2, Plug, Plus, Search, Trash2, X } from "lucide-react";
 import { PLUGIN_CATALOG, type PluginEntry } from "../types";
 import {
   connectMcpServer,
@@ -25,6 +25,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
     vendor: string;
     auth: string;
     defaultUrl: string;
+    docsUrl?: string;
+    setupSteps?: string[];
     isCustom?: boolean;
   } | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -76,6 +78,8 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
       vendor: entry.vendor,
       auth: entry.auth,
       defaultUrl: existing?.url ?? entry.mcpUrl ?? "",
+      docsUrl: entry.docsUrl,
+      setupSteps: entry.setupSteps,
     });
     setDraftName(entry.name);
     setDraftUrl(existing?.url ?? entry.mcpUrl ?? "");
@@ -91,6 +95,11 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
       vendor: "Custom",
       auth: "Bearer / Public",
       defaultUrl: "",
+      setupSteps: [
+        "Paste any HTTP / Streamable HTTP MCP server endpoint URL below.",
+        "If the server requires authentication, add its Bearer token or API key.",
+        "Click Test & Connect to discover and enable its tools in chat.",
+      ],
       isCustom: true,
     });
     setDraftName("");
@@ -406,6 +415,37 @@ export const PluginsView: React.FC<PluginsViewProps> = ({ installedIds, onToggle
               </div>
 
               <div className="space-y-3">
+                {modalTarget.setupSteps && modalTarget.setupSteps.length > 0 && (
+                  <div className="rounded-xl border border-line bg-sidebar/60 p-3">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-ink-strong">
+                        How to get credentials
+                      </span>
+                      {modalTarget.docsUrl && (
+                        <a
+                          href={modalTarget.docsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+                        >
+                          <span>Open {modalTarget.vendor}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                    <ol className="space-y-1 text-[11px] leading-relaxed text-ink-muted">
+                      {modalTarget.setupSteps.map((step, i) => (
+                        <li key={step} className="flex items-start gap-1.5">
+                          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-card text-[9px] font-semibold text-ink-strong border border-line">
+                            {i + 1}
+                          </span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
                 {modalTarget.isCustom && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-ink-strong">

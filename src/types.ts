@@ -260,6 +260,8 @@ export interface PluginEntry {
   vendor: string;
   auth: "OAuth 2.0" | "API key" | "OAuth / Token";
   mcpUrl?: string;
+  docsUrl?: string;
+  setupSteps?: string[];
   badge?: string;
 }
 
@@ -277,6 +279,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     vendor: "Higgsfield",
     auth: "OAuth 2.0",
     mcpUrl: "https://mcp.higgsfield.ai/mcp",
+    docsUrl: "https://higgsfield.ai",
+    setupSteps: [
+      "Keep the official MCP URL pre-filled above (https://mcp.higgsfield.ai/mcp).",
+      "Sign in to your Higgsfield account and generate an API / OAuth access token (or run @higgsfield/cli).",
+      "Paste the Bearer token below and click Test & Connect.",
+    ],
     badge: "Featured",
   },
   {
@@ -286,6 +294,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Design & Creative",
     vendor: "Figma",
     auth: "OAuth 2.0",
+    docsUrl: "https://www.figma.com/developers/api#access-tokens",
+    setupSteps: [
+      "Open Figma → Account Settings → Security → Personal access tokens.",
+      "Generate a token with File content (read) permission.",
+      "Enter your Figma MCP server URL and paste the token below.",
+    ],
   },
   {
     id: "google-sheets",
@@ -295,6 +309,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     vendor: "Google",
     auth: "OAuth 2.0",
     mcpUrl: "https://sheetsmcp.googleapis.com/mcp/v1",
+    docsUrl: "https://console.cloud.google.com/apis/library/sheets.googleapis.com",
+    setupSteps: [
+      "Open Google Cloud Console and enable sheets.googleapis.com & sheetsmcp.googleapis.com.",
+      "Create an OAuth 2.0 token with the Google Sheets scope (e.g. via OAuth Playground or gcloud).",
+      "Keep the official URL above, paste the Bearer token, and click Test & Connect.",
+    ],
   },
   {
     id: "google-drive",
@@ -303,6 +323,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Google Workspace",
     vendor: "Google",
     auth: "OAuth 2.0",
+    docsUrl: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+    setupSteps: [
+      "Enable the Google Drive API & Drive MCP API in Google Cloud Console.",
+      "Generate an OAuth 2.0 access token with Drive read/file scope.",
+      "Enter the Google Drive MCP endpoint URL and paste the token below.",
+    ],
   },
   {
     id: "gmail",
@@ -311,6 +337,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Google Workspace",
     vendor: "Google",
     auth: "OAuth 2.0",
+    docsUrl: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
+    setupSteps: [
+      "Enable the Gmail API in Google Cloud Console.",
+      "Generate an OAuth 2.0 access token with Gmail scopes.",
+      "Enter the Gmail MCP endpoint URL and paste the token below.",
+    ],
   },
   {
     id: "google-docs",
@@ -319,6 +351,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Google Workspace",
     vendor: "Google",
     auth: "OAuth 2.0",
+    docsUrl: "https://console.cloud.google.com/apis/library/docs.googleapis.com",
+    setupSteps: [
+      "Enable the Google Docs API in Google Cloud Console.",
+      "Generate an OAuth 2.0 access token with Docs scope.",
+      "Enter the Google Docs MCP endpoint URL and paste the token below.",
+    ],
   },
   {
     id: "google-calendar",
@@ -327,6 +365,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Google Workspace",
     vendor: "Google",
     auth: "OAuth 2.0",
+    docsUrl: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+    setupSteps: [
+      "Enable the Google Calendar API in Google Cloud Console.",
+      "Generate an OAuth 2.0 access token with Calendar scope.",
+      "Enter the Google Calendar MCP endpoint URL and paste the token below.",
+    ],
   },
   {
     id: "github",
@@ -335,6 +379,13 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Engineering & Cloud",
     vendor: "GitHub",
     auth: "OAuth / Token",
+    mcpUrl: "https://api.githubcopilot.com/mcp/",
+    docsUrl: "https://github.com/settings/tokens",
+    setupSteps: [
+      "Open GitHub → Settings → Developer settings → Personal access tokens.",
+      "Create a fine-grained or classic token with repo & read:org scopes.",
+      "Paste the token below (starts with ghp_ or github_pat_) and click Test & Connect.",
+    ],
   },
   {
     id: "supabase",
@@ -343,6 +394,13 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Engineering & Cloud",
     vendor: "Supabase",
     auth: "OAuth / Token",
+    mcpUrl: "https://mcp.supabase.com/mcp",
+    docsUrl: "https://supabase.com/dashboard/account/tokens",
+    setupSteps: [
+      "Open Supabase Dashboard → Account Preferences → Access Tokens.",
+      "Generate a new Personal Access Token (starts with sbp_).",
+      "Paste the token below and click Test & Connect.",
+    ],
   },
   {
     id: "cloudflare",
@@ -351,6 +409,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Engineering & Cloud",
     vendor: "Cloudflare",
     auth: "OAuth 2.0",
+    docsUrl: "https://dash.cloudflare.com/profile/api-tokens",
+    setupSteps: [
+      "Open Cloudflare Dashboard → My Profile → API Tokens.",
+      "Create a scoped API token for Workers, DNS, or KV access.",
+      "Enter your Cloudflare MCP endpoint URL and paste the token below.",
+    ],
   },
   {
     id: "sentry",
@@ -359,6 +423,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Engineering & Cloud",
     vendor: "Sentry",
     auth: "OAuth 2.0",
+    docsUrl: "https://sentry.io/settings/account/api/auth-tokens/",
+    setupSteps: [
+      "Open Sentry → Settings → Account → API → Auth Tokens.",
+      "Create a token with project:read, event:read, and issue:read scopes.",
+      "Enter your Sentry MCP URL and paste the token below.",
+    ],
   },
   {
     id: "notion",
@@ -367,6 +437,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Productivity & Payments",
     vendor: "Notion",
     auth: "OAuth 2.0",
+    docsUrl: "https://www.notion.so/profile/integrations",
+    setupSteps: [
+      "Open Notion → Settings & members → Connections → Develop or manage integrations.",
+      "Create an internal integration, copy its secret (ntn_... / secret_...), and share pages with it.",
+      "Enter your Notion MCP URL and paste the secret below.",
+    ],
   },
   {
     id: "linear",
@@ -375,6 +451,13 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Productivity & Payments",
     vendor: "Linear",
     auth: "OAuth 2.0",
+    mcpUrl: "https://mcp.linear.app/mcp",
+    docsUrl: "https://linear.app/settings/api",
+    setupSteps: [
+      "Open Linear → Settings → Security & access → Personal API keys.",
+      "Create a new API key (starts with lin_api_).",
+      "Keep the official URL above, paste the key below, and click Test & Connect.",
+    ],
   },
   {
     id: "slack",
@@ -383,6 +466,12 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Productivity & Payments",
     vendor: "Slack",
     auth: "OAuth 2.0",
+    docsUrl: "https://api.slack.com/apps",
+    setupSteps: [
+      "Open api.slack.com/apps → Create a Slack App and install it to your workspace.",
+      "Copy your Bot User OAuth Token (xoxb-...) with channels:history & chat:write scopes.",
+      "Enter your Slack MCP URL and paste the token below.",
+    ],
   },
   {
     id: "stripe",
@@ -391,6 +480,13 @@ export const PLUGIN_CATALOG: PluginEntry[] = [
     category: "Productivity & Payments",
     vendor: "Stripe",
     auth: "OAuth / Token",
+    mcpUrl: "https://mcp.stripe.com",
+    docsUrl: "https://dashboard.stripe.com/apikeys",
+    setupSteps: [
+      "Open Stripe Dashboard → Developers → API keys.",
+      "Create a restricted key (rk_...) with only the read/write permissions you want.",
+      "Keep https://mcp.stripe.com above, paste the key below, and click Test & Connect.",
+    ],
   },
 ];
 
