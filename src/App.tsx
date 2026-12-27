@@ -624,6 +624,7 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
     let lastPartial = "";
+    let liveSteps: Message["tool_steps"] = [];
     try {
       const reply = await sendTurn({
         model: activeModel,
@@ -631,12 +632,34 @@ export default function App() {
         history: nextHistory,
         mode,
         signal: controller.signal,
+        onToolStep: (steps) => {
+          liveSteps = steps;
+          const draft: Message = {
+            id: streamId,
+            role: "assistant",
+            content: lastPartial,
+            tool_steps: steps,
+            created_at: new Date().toISOString(),
+          };
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c.id !== convId) return c;
+              const existingIdx = c.messages.findIndex((m) => m.id === streamId);
+              const nextMsgs =
+                existingIdx >= 0
+                  ? c.messages.map((m) => (m.id === streamId ? draft : m))
+                  : [...c.messages, draft];
+              return { ...c, messages: nextMsgs, updated_at: new Date().toISOString() };
+            })
+          );
+        },
         onToken: (partial) => {
           lastPartial = partial;
           const draft: Message = {
             id: streamId,
             role: "assistant",
             content: partial,
+            tool_steps: liveSteps && liveSteps.length > 0 ? liveSteps : undefined,
             created_at: new Date().toISOString(),
           };
           setConversations((prev) =>

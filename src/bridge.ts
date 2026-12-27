@@ -55,9 +55,10 @@ export async function sendTurn(params: {
   history: Message[];
   mode: AgentMode;
   onToken?: (partial: string) => void;
+  onToolStep?: (steps: ToolResult[]) => void;
   signal?: AbortSignal;
 }): Promise<Message> {
-  const { model, workspacePath, history, mode, onToken, signal } = params;
+  const { model, workspacePath, history, mode, onToken, onToolStep, signal } = params;
 
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
@@ -82,11 +83,31 @@ export async function sendTurn(params: {
     const includeTools = mode !== "chat";
 
     const skillsBlock = buildActiveSkillsPrompt(includeTools);
+    const allTools = includeTools
+      ? [...BUILTIN_TOOL_SPECS, ...getConnectedMcpToolSpecs()]
+      : [];
+    const effectiveWorkspace =
+      !workspacePath || workspacePath === "." || workspacePath.toLowerCase() === "public"
+        ? "current harness workspace (default)"
+        : workspacePath;
+
     const apiMessages: Array<Record<string, unknown>> = [
       {
         role: "system",
         content: (includeTools
-          ? `You are an agentic coding assistant inside Electron AI Harness (OpenCode-style runtime). You HAVE real tools (list_dir, glob, grep, read_file, write_file, edit_file, git_status, git_diff, run_command, start_background, task_status, kill_task, browser_navigate, browser_snapshot, browser_click, browser_type, browser_screenshot, web_search, fetch_url, update_plan, spawn_subagent) connected to the user's local machine (workspace: ${workspacePath}, ~/Downloads is also allowed), a built-in headless Chrome (Playwright) browser, and the live internet. When the user attaches a screenshot or asks you to fix a visual bug, inspect it carefully, use grep/glob to find the exact files, edit them, verify with build/browser_screenshot, and summarize concisely. Use update_plan for multi-step jobs.`
+          ? [
+              "You are an expert autonomous agent inside Electron AI Harness (OpenCode-grade runtime).",
+              `Workspace: ${effectiveWorkspace}. User home folders ~/Downloads, ~/Desktop, and ~/Documents are also allowed when requested.`,
+              "You have REAL working tools: filesystem (list_dir, glob, grep, read_file, write_file, edit_file), git (git_status, git_diff), shell & background tasks (run_command, start_background, task_status, kill_task), headless Chrome via Playwright (browser_navigate, browser_snapshot, browser_click, browser_type, browser_screenshot), web (web_search, fetch_url), image generation (generate_image), planning (update_plan), delegation (spawn_subagent), plus any connected MCP plugin tools.",
+              "Operating principles:",
+              "1. Act immediately using tools — never ask the user to run a command you can run yourself.",
+              "2. Inspect before editing: use read_file, grep, or glob before changing code, and prefer surgical edit_file calls.",
+              "3. For multi-step tasks, call update_plan first and keep statuses accurate.",
+              "4. Always verify changes (build, tests, or browser_screenshot) and recover cleanly if a tool returns an error — try an alternate command or path instead of stopping.",
+              "5. Ask for confirmation before deleting user files or running destructive commands.",
+              "6. Be concise, accurate, and cite real tool output — never fabricate paths, sizes, or results.",
+              "7. When answering with user screenshots or browser_screenshot output, locate the exact UI code and fix it cleanly.",
+            ].join("\n")
           : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock,
       },
       ...history
@@ -126,56 +147,79 @@ export async function sendTurn(params: {
 
     for (let step = 0; step < 30; step++) {
       compactApiMessages();
-      const reqController = new AbortController();
-      const onOuterAbort = () => reqController.abort();
-      signal?.addEventListener("abort", onOuterAbort, { once: true });
-      const timeoutId = setTimeout(() => reqController.abort(), 120000);
-
-      let res: Response;
+      let res: Response | null = null;
       const wantStream = Boolean(onToken);
-      try {
-        const body: Record<string, unknown> = {
-          model: resolvedModelId,
-          messages: apiMessages,
-          stream: wantStream,
-        };
-        if (includeTools) {
-          body.tools = [...BUILTIN_TOOL_SPECS, ...getConnectedMcpToolSpecs()];
-          body.tool_choice = "auto";
+      const maxAttempts = 3;
+      let lastErrText = "";
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const reqController = new AbortController();
+        const onOuterAbort = () => reqController.abort();
+        signal?.addEventListener("abort", onOuterAbort, { once: true });
+        const timeoutId = setTimeout(() => reqController.abort(), 120000);
+        try {
+          const body: Record<string, unknown> = {
+            model: resolvedModelId,
+            messages: apiMessages,
+            stream: wantStream,
+          };
+          if (includeTools && allTools.length > 0) {
+            body.tools = allTools;
+            body.tool_choice = "auto";
+          }
+          res = await fetch(endpoint, {
+            method: "POST",
+            headers,
+            signal: reqController.signal,
+            body: JSON.stringify(body),
+          });
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          if (reqController.signal.aborted) {
+            throw new Error(
+              `Request timed out after 120s waiting for ${resolvedModelId}. Try starting a new conversation or switching models.`
+            );
+          }
+          throw err;
+        } finally {
+          clearTimeout(timeoutId);
+          signal?.removeEventListener("abort", onOuterAbort);
         }
-        res = await fetch(endpoint, {
-          method: "POST",
-          headers,
-          signal: reqController.signal,
-          body: JSON.stringify(body),
-        });
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        if (reqController.signal.aborted) {
-          throw new Error(
-            `Request timed out after 120s waiting for ${resolvedModelId}. Try starting a new conversation or switching models.`
-          );
+
+        if (res.ok) break;
+        lastErrText = await res.text();
+        const transient = [429, 500, 502, 503, 504].includes(res.status);
+        if (!transient || attempt === maxAttempts - 1 || signal?.aborted) {
+          throw new Error(`Provider error (${res.status}): ${lastErrText}`);
         }
-        throw err;
-      } finally {
-        clearTimeout(timeoutId);
-        signal?.removeEventListener("abort", onOuterAbort);
+        // Backoff on transient rate-limit / server hiccup
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
       }
 
-      if (!res.ok) {
-        throw new Error(`Provider error (${res.status}): ${await res.text()}`);
+      if (!res || !res.ok) {
+        throw new Error(`Provider error: ${lastErrText || "No response"}`);
       }
 
       const contentType = res.headers.get("content-type") || "";
       let messageContent = "";
       let reasoningContent: string | undefined;
-      let toolCalls: Array<{ id?: string; type?: string; function?: { name?: string; arguments?: string } }> = [];
+      type RawToolCall = {
+        id?: string;
+        type?: string;
+        function?: { name?: string; arguments?: string };
+        extra_content?: unknown;
+        thought_signature?: unknown;
+      };
+      let toolCalls: RawToolCall[] = [];
 
       if (wantStream && contentType.includes("text/event-stream") && res.body) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        const streamedCalls = new Map<number, { id: string; name: string; arguments: string }>();
+        const streamedCalls = new Map<
+          number,
+          { id: string; name: string; arguments: string; extra_content?: unknown; thought_signature?: unknown }
+        >();
 
         while (true) {
           const { done, value } = await reader.read();
@@ -202,7 +246,13 @@ export async function sendTurn(params: {
               if (Array.isArray(delta.tool_calls)) {
                 for (const tc of delta.tool_calls) {
                   const idx = typeof tc.index === "number" ? tc.index : 0;
-                  const entry = streamedCalls.get(idx) ?? {
+                  const entry: {
+                    id: string;
+                    name: string;
+                    arguments: string;
+                    extra_content?: unknown;
+                    thought_signature?: unknown;
+                  } = streamedCalls.get(idx) ?? {
                     id: tc.id || uid(),
                     name: "",
                     arguments: "",
@@ -210,6 +260,9 @@ export async function sendTurn(params: {
                   if (tc.id) entry.id = tc.id;
                   if (tc.function?.name) entry.name += tc.function.name;
                   if (tc.function?.arguments) entry.arguments += tc.function.arguments;
+                  // Preserve Gemini thought_signature / provider extra_content verbatim!
+                  if (tc.extra_content !== undefined) entry.extra_content = tc.extra_content;
+                  if (tc.thought_signature !== undefined) entry.thought_signature = tc.thought_signature;
                   streamedCalls.set(idx, entry);
                 }
               }
@@ -220,11 +273,16 @@ export async function sendTurn(params: {
         }
         toolCalls = Array.from(streamedCalls.entries())
           .sort((a, b) => a[0] - b[0])
-          .map(([, v]) => ({
-            id: v.id,
-            type: "function",
-            function: { name: v.name, arguments: v.arguments },
-          }));
+          .map(([, v]) => {
+            const out: RawToolCall = {
+              id: v.id,
+              type: "function",
+              function: { name: v.name, arguments: v.arguments },
+            };
+            if (v.extra_content !== undefined) out.extra_content = v.extra_content;
+            if (v.thought_signature !== undefined) out.thought_signature = v.thought_signature;
+            return out;
+          });
       } else {
         const data = await res.json();
         const message = data?.choices?.[0]?.message;
@@ -247,7 +305,7 @@ export async function sendTurn(params: {
 
       apiMessages.push({
         role: "assistant",
-        content: messageContent,
+        content: messageContent || null,
         tool_calls: toolCalls,
       });
 
@@ -404,6 +462,7 @@ export async function sendTurn(params: {
         }
 
         toolSteps.push(result);
+        onToolStep?.([...toolSteps]);
         apiMessages.push({
           role: "tool",
           tool_call_id: callId,

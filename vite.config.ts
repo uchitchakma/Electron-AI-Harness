@@ -47,14 +47,21 @@ async function getBrowserPage(): Promise<any> {
 }
 
 function resolveSafe(workspaceRoot: string, rawPath: string): string {
+  const isDefaultWorkspace =
+    !workspaceRoot || workspaceRoot === "." || workspaceRoot.toLowerCase() === "public";
   const root = path.resolve(
-    !workspaceRoot || workspaceRoot === "." ? process.cwd() : workspaceRoot.replace(/^~(?=$|\/)/, os.homedir())
+    isDefaultWorkspace ? process.cwd() : workspaceRoot.replace(/^~(?=$|\/)/, os.homedir())
   );
   const expanded = (rawPath || ".").replace(/^~(?=$|\/)/, os.homedir());
   const resolved = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(root, expanded);
-  const downloads = path.resolve(os.homedir(), "Downloads");
-  if (!resolved.startsWith(root) && !resolved.startsWith(downloads)) {
-    throw new Error(`Path escapes workspace root (${root}): ${resolved}`);
+  const allowedUserDirs = [
+    root,
+    path.resolve(os.homedir(), "Downloads"),
+    path.resolve(os.homedir(), "Desktop"),
+    path.resolve(os.homedir(), "Documents"),
+  ];
+  if (!allowedUserDirs.some((dir) => resolved === dir || resolved.startsWith(dir + path.sep))) {
+    throw new Error(`Path escapes allowed directories (${root}): ${resolved}`);
   }
   return resolved;
 }
