@@ -42,6 +42,15 @@ import {
   sendHarnessNotification,
   type NotificationPrefs,
 } from "../notifications";
+import {
+  DEFAULT_SHORTCUTS,
+  eventToCombo,
+  formatShortcutCombo,
+  isMacPlatform,
+  loadShortcuts,
+  saveShortcuts,
+  type ShortcutDef,
+} from "../shortcuts";
 
 export type SettingsTab =
   | "general"
@@ -313,6 +322,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => loadNotificationPrefs());
   const [notifTestStatus, setNotifTestStatus] = useState<string>("");
+  const [shortcuts, setShortcuts] = useState<ShortcutDef[]>(() => loadShortcuts());
+  const [shortcutQuery, setShortcutQuery] = useState<string>("");
+  const [recordingId, setRecordingId] = useState<string | null>(null);
+
+  const updateShortcut = (id: string, combo: string) => {
+    setShortcuts((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, combo } : s));
+      saveShortcuts(next);
+      return next;
+    });
+    setRecordingId(null);
+  };
 
   const updateNotifPref = (patch: Partial<NotificationPrefs>) => {
     setNotifPrefs((prev) => {
@@ -861,7 +882,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   "Control how Electron AI Harness runs commands and edits files."}
                 {tab === "environments" && "Manage workspace root and local runtime settings."}
                 {tab === "notifications" && "Manage your notification preferences."}
-                {["voice", "shortcuts", "usage", "browser"].includes(tab) &&
+                {tab === "shortcuts" &&
+                  `Keyboard shortcuts for quick navigation and control (${isMacPlatform() ? "macOS ⌘" : "Windows / Linux Ctrl"}).`}
+                {["voice", "usage", "browser"].includes(tab) &&
                   "Local harness preferences for Electron AI."}
               </p>
             </div>
@@ -1801,7 +1824,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {["voice", "shortcuts", "usage", "browser"].includes(tab) && (
+            {tab === "shortcuts" && (() => {
+              const q = shortcutQuery.trim().toLowerCase();
+              const categories: Array<ShortcutDef["category"]> = [
+                "Navigation",
+                "Conversation",
+                "Layout Controls",
+              ];
+              return (
+                <div
+                  className="space-y-4"
+                  onKeyDown={(e) => {
+                    if (!recordingId) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.key === "Escape") {
+                      setRecordingId(null);
+                      return;
+                    }
+                    const combo = eventToCombo(e.nativeEvent);
+                    if (combo) updateShortcut(recordingId, combo);
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-card/70 px-3 py-2">
+                      <Search className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+                      <input
+                        value={shortcutQuery}
+                        onChange={(e) => setShortcutQuery(e.target.value)}
+                        placeholder="Search shortcuts…"
+                        className="min-w-0 flex-1 bg-transparent text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShortcuts(DEFAULT_SHORTCUTS);
+                        saveShortcuts(DEFAULT_SHORTCUTS);
+                        setRecordingId(null);
+                      }}
+                      className="shrink-0 rounded-xl border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink-strong hover:border-accent"
+                    >
+                      Reset All
+                    </button>
+                  </div>
+
+                  {categories.map((cat) => {
+                    const items = shortcuts.filter(
+                      (s) =>
+                        s.category === cat &&
+                        (!q || s.label.toLowerCase().includes(q) || s.combo.toLowerCase().includes(q))
+                    );
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={cat} className="space-y-1.5">
+                        <div className="px-1 text-xs font-medium text-ink-muted">{cat}</div>
+                        <div className="divide-y divide-line/60 overflow-hidden rounded-xl border border-line bg-card/70">
+                          {items.map((item) => {
+                            const isRec = recordingId === item.id;
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-3 px-4 py-2.5"
+                              >
+                                <span className="min-w-0 truncate text-xs font-medium text-ink-strong">
+                                  {item.label}
+                                </span>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRecordingId(isRec ? null : item.id)}
+                                    className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition ${
+                                      isRec
+                                        ? "border-accent bg-accent-soft text-accent animate-pulse"
+                                        : "border-line bg-canvas text-ink-strong hover:border-accent"
+                                    }`}
+                                    title="Click to rebind shortcut"
+                                  >
+                                    {isRec ? "Press keys…" : formatShortcutCombo(item.combo)}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateShortcut(item.id, "")}
+                                    disabled={!item.combo}
+                                    className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-red-500 disabled:opacity-30"
+                                    title="Remove shortcut"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {["voice", "usage", "browser"].includes(tab) && (
               <div className="rounded-xl border border-line bg-card/60 px-5 py-6 text-sm text-ink-muted">
                 This panel is ready to wire up to the Rust harness core as you add{" "}
                 <span className="font-medium text-ink-strong">{tab}</span> features.
