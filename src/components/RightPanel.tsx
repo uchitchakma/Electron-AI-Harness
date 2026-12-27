@@ -222,6 +222,31 @@ export const RightPanel: React.FC<{
   const wheelDeltaRef = useRef<number>(0);
 
   const [nativeError, setNativeError] = useState<string>("");
+  const [browserHeadless, setBrowserHeadless] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (isTauriRuntime()) return;
+    void fetch("/api/browser/mode")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && typeof d.headless === "boolean") setBrowserHeadless(d.headless);
+      })
+      .catch(() => {});
+  }, []);
+
+  const toggleBrowserHeadless = async () => {
+    const next = !browserHeadless;
+    setBrowserHeadless(next);
+    try {
+      await fetch("/api/browser/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ headless: next }),
+      });
+    } catch {
+      // ignore
+    }
+  };
 
   const tauriInvoke = async <T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T | null> => {
     try {
@@ -1611,6 +1636,25 @@ export const RightPanel: React.FC<{
                       placeholder="https://www.google.com"
                     />
                   </div>
+
+                  {!isTauriRuntime() && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleBrowserHeadless()}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        !browserHeadless
+                          ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-500"
+                          : "border-line bg-card text-ink-muted hover:text-ink-strong"
+                      }`}
+                      title={
+                        !browserHeadless
+                          ? "Visible Chrome (recommended): AI and you share a real native Chrome window. Click for Headless."
+                          : "Headless Chrome: runs hidden in background. Click to switch to Visible Chrome."
+                      }
+                    >
+                      {!browserHeadless ? "Chrome" : "Headless"}
+                    </button>
+                  )}
 
                   <button
                     type="button"

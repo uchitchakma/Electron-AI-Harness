@@ -20,10 +20,18 @@ const bgTasks = new Map<string, BgTask>();
 let bgCounter = 1;
 
 // Lazy persistent Playwright browser session (reuses installed Google Chrome).
+// Defaults to VISIBLE Chrome (headless: false) so AI & human share the exact same real browser!
 let pwBrowser: { isConnected: () => boolean; newContext: (opts?: any) => Promise<any>; close: () => Promise<void> } | null = null;
 let pwPage: any = null;
+let pwHeadless = false;
+let pwCurrentHeadless: boolean | null = null;
 
 async function getBrowserPage(): Promise<any> {
+  if (pwBrowser && pwBrowser.isConnected() && pwCurrentHeadless !== pwHeadless) {
+    await pwBrowser.close().catch(() => {});
+    pwBrowser = null;
+    pwPage = null;
+  }
   if (pwPage && !pwPage.isClosed?.()) return pwPage;
   const { chromium } = await import("playwright-core");
   const candidates = [
@@ -36,12 +44,19 @@ async function getBrowserPage(): Promise<any> {
   const executablePath = candidates.find((p) => fs.existsSync(p));
   if (!pwBrowser || !pwBrowser.isConnected()) {
     pwBrowser = await chromium.launch({
-      headless: true,
+      headless: pwHeadless,
       executablePath: executablePath || undefined,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--window-size=1100,800",
+      ],
     });
+    pwCurrentHeadless = pwHeadless;
   }
-  const ctx = await pwBrowser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const ctx = pwHeadless
+    ? await pwBrowser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 })
+    : await pwBrowser.newContext({ viewport: null });
   pwPage = await ctx.newPage();
   return pwPage;
 }
@@ -763,6 +778,40 @@ function localAgentPlugin(): Plugin {
                 output: err instanceof Error ? err.message : String(err),
               })
             );
+          }
+        });
+      });
+
+      // Read or toggle Playwright browser mode (Visible Chrome vs Headless)
+      server.middlewares.use("/api/browser/mode", (req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.method === "GET") {
+          res.end(
+            JSON.stringify({
+              ok: true,
+              headless: pwHeadless,
+              active: Boolean(pwPage && !pwPage.isClosed?.()),
+              url: pwPage && !pwPage.isClosed?.() ? pwPage.url() : null,
+            })
+          );
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk: any) => (body += chunk));
+        req.on("end", async () => {
+          try {
+            const parsed = JSON.parse(body || "{}");
+            if (typeof parsed.headless === "boolean") {
+              pwHeadless = parsed.headless;
+            }
+            if (parsed.close && pwBrowser) {
+              await pwBrowser.close().catch(() => {});
+              pwBrowser = null;
+              pwPage = null;
+            }
+            res.end(JSON.stringify({ ok: true, headless: pwHeadless }));
+          } catch (err) {
+            res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
           }
         });
       });
