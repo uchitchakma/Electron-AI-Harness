@@ -56,9 +56,10 @@ export async function sendTurn(params: {
   mode: AgentMode;
   onToken?: (partial: string) => void;
   onToolStep?: (steps: ToolResult[]) => void;
+  onStatus?: (status: string) => void;
   signal?: AbortSignal;
 }): Promise<Message> {
-  const { model, workspacePath, history, mode, onToken, onToolStep, signal } = params;
+  const { model, workspacePath, history, mode, onToken, onToolStep, onStatus, signal } = params;
 
   if (isTauriRuntime() && window.__TAURI_INTERNALS__) {
     const updated = await window.__TAURI_INTERNALS__.invoke<Message[]>("run_agent_turn", {
@@ -98,7 +99,8 @@ export async function sendTurn(params: {
           ? [
               "You are an expert autonomous agent inside Electron AI Harness (OpenCode-grade runtime).",
               `Workspace: ${effectiveWorkspace}. User home folders ~/Downloads, ~/Desktop, and ~/Documents are also allowed when requested.`,
-              "You have REAL working tools: filesystem (list_dir, glob, grep, read_file, write_file, edit_file), git (git_status, git_diff), shell & background tasks (run_command, start_background, task_status, kill_task), headless Chrome via Playwright (browser_navigate, browser_snapshot, browser_click, browser_type, browser_screenshot), web (web_search, fetch_url), image generation (generate_image), planning (update_plan), delegation (spawn_subagent), plus any connected MCP plugin tools.",
+              "You have REAL working tools: filesystem (list_dir, glob, grep, read_file, write_file, edit_file), git (git_status, git_diff), shell & background tasks (run_command, start_background, task_status, kill_task — with ffmpeg, magick/sips, ssh, scp, curl, python3, node, npm available when installed), headless Chrome via Playwright (browser_navigate, browser_snapshot, browser_click, browser_type, browser_screenshot), web (web_search, fetch_url), image generation (generate_image), planning (update_plan), delegation (spawn_subagent), plus any connected MCP plugin tools.",
+              "You can handle any real computer task the user asks for — compressing videos/images, building standalone HTML/web apps, connecting to SSH/FTP servers or WordPress REST APIs with user-provided credentials, managing plugins/settings, scraping or testing websites in the browser, and creating/editing full projects — using the shell and built-in tools.",
               "Operating principles:",
               "1. Act immediately using tools — never ask the user to run a command you can run yourself.",
               "2. Inspect before editing: use read_file, grep, or glob before changing code, and prefer surgical edit_file calls.",
@@ -131,13 +133,13 @@ export async function sendTurn(params: {
     ];
 
     const compactApiMessages = () => {
-      // Keep system message (index 0) and recent 10 messages verbatim;
-      // trim older tool outputs so long 30-step sessions stay fast and under context limits.
-      const cutoff = Math.max(1, apiMessages.length - 10);
+      // Keep system message (index 0) and recent 14 messages verbatim;
+      // trim older tool outputs so long sessions stay fast and preserve context.
+      const cutoff = Math.max(1, apiMessages.length - 14);
       for (let i = 1; i < cutoff; i++) {
         const msg = apiMessages[i];
-        if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > 800) {
-          msg.content = msg.content.slice(0, 600) + "\n... [compacted older tool output]";
+        if (msg.role === "tool" && typeof msg.content === "string" && msg.content.length > 2400) {
+          msg.content = msg.content.slice(0, 1800) + "\n... [compacted older tool output]";
         }
       }
     };
@@ -153,6 +155,11 @@ export async function sendTurn(params: {
       let lastErrText = "";
 
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        onStatus?.(
+          attempt === 0
+            ? `Waiting on ${resolvedModelId} (step ${step + 1})…`
+            : `Retrying ${resolvedModelId} (attempt ${attempt + 1}/${maxAttempts})…`
+        );
         const reqController = new AbortController();
         const onOuterAbort = () => reqController.abort();
         signal?.addEventListener("abort", onOuterAbort, { once: true });
@@ -193,7 +200,9 @@ export async function sendTurn(params: {
           throw new Error(`Provider error (${res.status}): ${lastErrText}`);
         }
         // Backoff on transient rate-limit / server hiccup
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        const waitMs = 800 * (attempt + 1);
+        onStatus?.(`HTTP ${res.status} from ${resolvedModelId} — retrying in ${(waitMs / 1000).toFixed(1)}s…`);
+        await new Promise((r) => setTimeout(r, waitMs));
       }
 
       if (!res || !res.ok) {
@@ -394,6 +403,7 @@ export async function sendTurn(params: {
           const started = performance.now();
           const prompt = String(parsedArgs.prompt ?? "").trim();
           const size = String(parsedArgs.size ?? "1024x1024").trim();
+          onStatus?.(`Generating image…`);
           onToken?.(`Generating image…`);
           try {
             const r = await fetch("/api/media/image", {
@@ -448,9 +458,11 @@ export async function sendTurn(params: {
             };
           }
         } else if (name.startsWith("mcp__")) {
+          onStatus?.(`Calling MCP tool ${name}…`);
           onToken?.(`Calling MCP tool \`${name}\`…`);
           result = await executeMcpToolCall(callId, name, parsedArgs, signal);
         } else {
+          onStatus?.(`Running ${name}…`);
           onToken?.(`Running tool \`${name}\`…`);
           result = await executeRemoteTool({
             id: callId,

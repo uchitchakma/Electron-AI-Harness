@@ -68,8 +68,10 @@ import {
   type ProjectPermissionSettings,
 } from "./components/ProjectSettingsModal";
 import { useVoiceInput } from "./hooks/useVoiceInput";
+import { BUILTIN_SKILLS } from "./skills";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
+const STORAGE_ACTIVE_MODEL = "eai_harness_active_model_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
 const STORAGE_WORKSPACE = "eai_harness_workspace_v1";
 const STORAGE_SETTINGS = "eai_harness_settings_v2";
@@ -156,7 +158,21 @@ export default function App() {
         : m
     );
   });
-  const [activeModelId, setActiveModelId] = useState<string>(BUNDLED_MODEL.id);
+  const [activeModelId, setActiveModelId] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_ACTIVE_MODEL);
+      return saved ? saved.replace(/^"|"$/g, "") : BUNDLED_MODEL.id;
+    } catch {
+      return BUNDLED_MODEL.id;
+    }
+  });
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  const [thinkingStatus, setThinkingStatus] = useState("Starting…");
+  const [thinkingLogs, setThinkingLogs] = useState<string[]>([]);
+  const [thinkingSec, setThinkingSec] = useState(0);
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+  const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
+  const folderAttachInputRef = useRef<HTMLInputElement>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     loadJson<Conversation[]>(STORAGE_CONVS, [])
   );
@@ -520,6 +536,17 @@ export default function App() {
   }, [models]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_ACTIVE_MODEL, activeModelId);
+  }, [activeModelId]);
+
+  useEffect(() => {
+    if (!busy) return;
+    setThinkingSec(0);
+    const id = window.setInterval(() => setThinkingSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [busy]);
+
+  useEffect(() => {
     localStorage.setItem(STORAGE_CONVS, JSON.stringify(conversations));
   }, [conversations]);
 
@@ -619,12 +646,21 @@ export default function App() {
     setInput("");
     setAttachedImages([]);
     setBusy(true);
+    setThinkingStatus(`Waiting on ${activeModel.name}…`);
+    setThinkingLogs([`[${new Date().toLocaleTimeString([], { hour12: false })}] Sent prompt to ${activeModel.name}`]);
 
     const streamId = uid();
     const controller = new AbortController();
     abortRef.current = controller;
     let lastPartial = "";
     let liveSteps: Message["tool_steps"] = [];
+    const pushStatus = (status: string) => {
+      setThinkingStatus(status);
+      const ts = new Date().toLocaleTimeString([], { hour12: false });
+      setThinkingLogs((prev) =>
+        prev[prev.length - 1]?.endsWith(status) ? prev : [...prev.slice(-24), `[${ts}] ${status}`]
+      );
+    };
     try {
       const reply = await sendTurn({
         model: activeModel,
@@ -632,8 +668,17 @@ export default function App() {
         history: nextHistory,
         mode,
         signal: controller.signal,
+        onStatus: pushStatus,
         onToolStep: (steps) => {
           liveSteps = steps;
+          const latest = steps[steps.length - 1];
+          if (latest) {
+            pushStatus(
+              latest.is_error
+                ? `Tool ${latest.name} returned error`
+                : `Completed ${latest.name} (${latest.duration_ms}ms)`
+            );
+          }
           const draft: Message = {
             id: streamId,
             role: "assistant",
@@ -1951,9 +1996,39 @@ export default function App() {
                       );
                     })}
                     {busy && (
-                      <div className="flex items-center gap-2 text-xs text-ink-muted">
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
-                        Thinking...
+                      <div className="rounded-xl border border-line bg-card/70 px-3 py-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setThinkingOpen((v) => !v)}
+                          className="flex w-full items-center justify-between gap-2 text-left text-ink-muted hover:text-ink-strong"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent" />
+                            <span className="shrink-0 font-medium text-ink-strong">
+                              Thinking…
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-ink-subtle">
+                              {thinkingSec}s
+                            </span>
+                            <span className="min-w-0 truncate text-[11px] text-ink-muted">
+                              {thinkingStatus}
+                            </span>
+                          </span>
+                          {thinkingOpen ? (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                        </button>
+                        {thinkingOpen && (
+                          <div className="mt-2 max-h-40 space-y-0.5 overflow-y-auto border-t border-line/70 pt-2 font-mono text-[10.5px] leading-relaxed text-ink-muted">
+                            {thinkingLogs.map((line, i) => (
+                              <div key={`${i}-${line}`} className="truncate">
+                                {line}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </>
@@ -2040,12 +2115,159 @@ export default function App() {
                     </button>
                   </div>
                 )}
+                {/* Live / Skills & Actions Slash Popup */}
+                {slashMenuOpen && (() => {
+                  const slashMatch = input.match(/(?:^|\s)\/([^\s]*)$/);
+                  const q = (slashMatch?.[1] ?? "").toLowerCase();
+                  const quickActions = [
+                    { id: "cmd-new", label: "/new", desc: "Start a new conversation", run: () => { setSlashMenuOpen(false); handleNewChat(); } },
+                    { id: "cmd-search", label: "/search", desc: "Search all projects, chats & messages", run: () => { setSlashMenuOpen(false); setSearchOpen(true); } },
+                    { id: "cmd-plugins", label: "/plugins", desc: "Open MCP Plugins marketplace", run: () => { setSlashMenuOpen(false); setView("plugins"); } },
+                    { id: "cmd-browser", label: "/browser", desc: "Open live browser preview panel", run: () => { setSlashMenuOpen(false); setInspectorOpen(true); } },
+                  ].filter((a) => !q || a.label.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
+                  const matchingSkills = BUILTIN_SKILLS.filter(
+                    (s) =>
+                      !q ||
+                      s.id.toLowerCase().includes(q) ||
+                      s.name.toLowerCase().includes(q) ||
+                      s.desc.toLowerCase().includes(q)
+                  );
+                  if (quickActions.length === 0 && matchingSkills.length === 0) return null;
+                  return (
+                    <div className="mb-2 max-h-60 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                      <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        <span>Skills & Commands</span>
+                        <button type="button" onClick={() => setSlashMenuOpen(false)} className="hover:text-ink-strong">Esc</button>
+                      </div>
+                      {matchingSkills.map((sk) => (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          onClick={() => {
+                            const replaced = input.replace(/(?:^|\s)\/([^\s]*)$/, (m) =>
+                              (m.startsWith(" ") ? " " : "") + `Using skill "${sk.name}" (${sk.id}): `
+                            );
+                            setInput(replaced.trimStart());
+                            setSlashMenuOpen(false);
+                            inputRef.current?.focus();
+                          }}
+                          className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-hover"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-ink-strong">/{sk.id}</div>
+                            <div className="truncate text-[10.5px] text-ink-muted">{sk.desc}</div>
+                          </div>
+                          <span className="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-[9px] text-ink-subtle">
+                            {sk.category}
+                          </span>
+                        </button>
+                      ))}
+                      {quickActions.length > 0 && (
+                        <div className="mt-1 border-t border-line/70 pt-1">
+                          {quickActions.map((act) => (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={act.run}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition hover:bg-hover"
+                            >
+                              <span className="text-xs font-medium text-accent">{act.label}</span>
+                              <span className="truncate text-[10.5px] text-ink-muted">{act.desc}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Live @ Mentions Popup */}
+                {mentionMenuOpen && (() => {
+                  const mMatch = input.match(/(?:^|\s)@([^\s]*)$/);
+                  const q = (mMatch?.[1] ?? "").toLowerCase();
+                  const projHits = activeProjects.filter(
+                    (p) => !q || p.name.toLowerCase().includes(q)
+                  );
+                  const agentHits = orgs
+                    .flatMap((o) => o.teams.flatMap((t) => t.members))
+                    .filter((m) => !q || m.name.toLowerCase().includes(q) || m.role.toLowerCase().includes(q))
+                    .slice(0, 6);
+                  const insertMention = (label: string) => {
+                    const next = input.replace(/(?:^|\s)@([^\s]*)$/, (m) =>
+                      (m.startsWith(" ") ? " " : "") + `@${label} `
+                    );
+                    setInput(next);
+                    setMentionMenuOpen(false);
+                    inputRef.current?.focus();
+                  };
+                  return (
+                    <div className="mb-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                      <div className="flex items-center justify-between px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        <span>Mention Project or Agent</span>
+                        <button type="button" onClick={() => setMentionMenuOpen(false)} className="hover:text-ink-strong">Esc</button>
+                      </div>
+                      {projHits.map((p) => (
+                        <button
+                          key={`mp-${p.id}`}
+                          type="button"
+                          onClick={() => insertMention(p.path)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                        >
+                          <Folder className="h-3.5 w-3.5 text-accent" />
+                          <span className="truncate">{p.name}</span>
+                          <span className="ml-auto font-mono text-[10px] text-ink-subtle">{p.path}</span>
+                        </button>
+                      ))}
+                      {agentHits.map((a) => (
+                        <button
+                          key={`ma-${a.id}`}
+                          type="button"
+                          onClick={() => insertMention(a.name)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink-strong hover:bg-hover"
+                        >
+                          <span className="truncate font-medium">@{a.name}</span>
+                          <span className="shrink-0 text-[10px] text-ink-subtle">{a.role}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                <input
+                  ref={folderAttachInputRef}
+                  type="file"
+                  className="hidden"
+                  {...({ webkitdirectory: "true", directory: "" } as Record<string, string>)}
+                  onChange={(e) => {
+                    const first = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!first) return;
+                    const rel = (first as unknown as { webkitRelativePath?: string }).webkitRelativePath ?? "";
+                    const folderName = rel.split("/")[0] || first.name;
+                    setInput((prev) => `${prev ? `${prev} ` : ""}[Folder context: ${folderName}] `);
+                    inputRef.current?.focus();
+                  }}
+                />
+
                 <textarea
                   ref={inputRef}
                   rows={1}
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setInput(val);
+                    setSlashMenuOpen(/(?:^|\s)\/[^\s]*$/.test(val));
+                    setMentionMenuOpen(/(?:^|\s)@[^\s]*$/.test(val));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && (slashMenuOpen || mentionMenuOpen)) {
+                      e.preventDefault();
+                      setSlashMenuOpen(false);
+                      setMentionMenuOpen(false);
+                      return;
+                    }
+                    handleKeyDown(e);
+                  }}
                   onPaste={(e) => {
                     const items = Array.from(e.clipboardData?.items ?? []);
                     const imgItems = items.filter((it) => it.type.startsWith("image/"));
@@ -2135,9 +2357,24 @@ export default function App() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             setAttachMenuOpen(false);
-                            openSettings("environments");
+                            const w = window as unknown as {
+                              showDirectoryPicker?: () => Promise<{ name: string }>;
+                            };
+                            if (typeof w.showDirectoryPicker === "function") {
+                              try {
+                                const dir = await w.showDirectoryPicker();
+                                if (dir?.name) {
+                                  setInput((prev) => `${prev ? `${prev} ` : ""}[Folder context: ${dir.name}] `);
+                                  inputRef.current?.focus();
+                                }
+                              } catch {
+                                // cancelled
+                              }
+                              return;
+                            }
+                            folderAttachInputRef.current?.click();
                           }}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
                         >
@@ -2148,7 +2385,9 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setAttachMenuOpen(false);
-                            setInput((prev) => `${prev}@`);
+                            setInput((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}@`);
+                            setMentionMenuOpen(true);
+                            setSlashMenuOpen(false);
                             inputRef.current?.focus();
                           }}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
@@ -2160,13 +2399,15 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setAttachMenuOpen(false);
-                            setInput((prev) => `${prev}/`);
+                            setInput((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}/`);
+                            setSlashMenuOpen(true);
+                            setMentionMenuOpen(false);
                             inputRef.current?.focus();
                           }}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
                         >
                           <SquarePen className="h-4 w-4 text-ink-muted" />
-                          <span>Actions</span>
+                          <span>Skills & Actions</span>
                         </button>
                         <button
                           type="button"
@@ -2174,6 +2415,10 @@ export default function App() {
                             setAttachMenuOpen(false);
                             if (window.innerWidth < 1024) setSidebarOpen(false);
                             setInspectorOpen(true);
+                            setInput((prev) =>
+                              prev.includes("http") ? prev : `${prev ? `${prev} ` : ""}Open in browser: `
+                            );
+                            inputRef.current?.focus();
                           }}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
                         >
@@ -2189,7 +2434,7 @@ export default function App() {
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
                         >
                           <HardDrive className="h-4 w-4 text-ink-muted" />
-                          <span>Drive</span>
+                          <span>Drive & MCP</span>
                         </button>
                       </div>
                     )}

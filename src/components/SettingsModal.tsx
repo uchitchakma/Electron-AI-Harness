@@ -481,13 +481,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setProviderModalOpen(false);
 
     if (andLoadFree) {
-      await handleLoadProviderModels(prov, true, cleanKey);
+      await handleLoadProviderModels(prov, "free", cleanKey);
     }
   };
 
   const handleLoadProviderModels = async (
     prov: ProviderDef,
-    onlyFree: boolean,
+    loadMode: "free" | "top" | "all",
     overrideKey?: string
   ) => {
     const key = (overrideKey ?? providerKeys[prov.id] ?? "").trim();
@@ -539,23 +539,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return 10;
       };
 
+      const rawSorted = [...rawList]
+        .filter((m) => (m.id ?? "").trim().length > 0)
+        .sort((a, b) => scoreModel(b.id ?? "") - scoreModel(a.id ?? ""));
+
       const sortedChat = [...chatList].sort(
         (a, b) => scoreModel(b.id ?? "") - scoreModel(a.id ?? "")
       );
 
-      const picked = onlyFree
-        ? sortedChat.filter((m) => {
-            const id = (m.id ?? "").toLowerCase();
-            return (
-              id.includes("free") ||
-              id === "big-pickle" ||
-              String(m.pricing?.prompt ?? "") === "0" ||
-              (prov.id === "gemini" && /^models\/gemini-(2\.5|2\.0|1\.5)-(flash|pro)/.test(id))
-            );
-          })
-        : sortedChat.slice(0, 12);
-
-      const finalList = (picked.length > 0 ? picked : sortedChat).slice(0, 12);
+      let finalList = sortedChat;
+      if (loadMode === "free") {
+        const picked = sortedChat.filter((m) => {
+          const id = (m.id ?? "").toLowerCase();
+          return (
+            id.includes("free") ||
+            id === "big-pickle" ||
+            String(m.pricing?.prompt ?? "") === "0" ||
+            (prov.id === "gemini" && /^models\/gemini-(2\.5|2\.0|1\.5)-(flash|pro)/.test(id))
+          );
+        });
+        finalList = (picked.length > 0 ? picked : sortedChat).slice(0, 12);
+      } else if (loadMode === "top") {
+        finalList = sortedChat.slice(0, 12);
+      } else {
+        finalList = rawSorted;
+      }
       const existing = new Set(models.map((m) => `${m.base_url}::${m.model_id}`));
       let added = 0;
       let firstId: string | null = null;
@@ -569,7 +577,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onAddModel({
           id: newId,
           name: displayName,
-          subtitle: `${onlyFree && picked.length > 0 ? "Free · " : ""}${prov.name}`,
+          subtitle: `${loadMode === "free" ? "Free · " : ""}${prov.name}`,
           kind: "open_ai_compat",
           base_url: effectiveBase,
           model_id: mid,
@@ -1170,11 +1178,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 {effectiveBase}
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 disabled={loadingProvider === prov.id}
-                                onClick={() => void handleLoadProviderModels(prov, true)}
+                                onClick={() => void handleLoadProviderModels(prov, "free")}
                                 className="rounded-lg bg-accent px-2.5 py-1 text-[11px] font-medium text-accent-fg transition hover:opacity-90 disabled:opacity-45"
                               >
                                 {loadingProvider === prov.id ? "Loading…" : "Load Free"}
@@ -1182,10 +1190,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <button
                                 type="button"
                                 disabled={loadingProvider === prov.id}
-                                onClick={() => void handleLoadProviderModels(prov, false)}
+                                onClick={() => void handleLoadProviderModels(prov, "top")}
                                 className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
                               >
                                 Top 12
+                              </button>
+                              <button
+                                type="button"
+                                disabled={loadingProvider === prov.id}
+                                onClick={() => void handleLoadProviderModels(prov, "all")}
+                                className="rounded-lg border border-line bg-canvas px-2.5 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-45"
+                                title="Import every model exposed by this provider"
+                              >
+                                All Models
                               </button>
                               <button
                                 type="button"

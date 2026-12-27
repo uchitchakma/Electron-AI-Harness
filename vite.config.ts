@@ -366,26 +366,38 @@ function localAgentPlugin(): Plugin {
                 return;
               }
               const cwd = resolveSafe(ws, ".");
-              exec(cmd, { cwd, timeout: 180000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-                const combined = [stdout, stderr].filter(Boolean).join("\n").trim().slice(0, 12000);
-                if (err) {
-                  res.end(
-                    JSON.stringify({
-                      is_error: true,
-                      output: combined || err.message,
-                      summary: "exit error",
-                    })
-                  );
-                } else {
-                  res.end(
-                    JSON.stringify({
-                      is_error: false,
-                      output: combined || "(command exited 0 with no output)",
-                      summary: "exit 0",
-                    })
-                  );
+              const env = {
+                ...process.env,
+                CI: "1",
+                GIT_TERMINAL_PROMPT: "0",
+                PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin"}`,
+              };
+              const child = exec(
+                cmd,
+                { cwd, env, timeout: 180000, maxBuffer: 8 * 1024 * 1024 },
+                (err, stdout, stderr) => {
+                  const combined = [stdout, stderr].filter(Boolean).join("\n").trim().slice(0, 24000);
+                  if (err) {
+                    res.end(
+                      JSON.stringify({
+                        is_error: true,
+                        output: combined || err.message,
+                        summary: "exit error",
+                      })
+                    );
+                  } else {
+                    res.end(
+                      JSON.stringify({
+                        is_error: false,
+                        output: combined || "(command exited 0 with no output)",
+                        summary: "exit 0",
+                      })
+                    );
+                  }
                 }
-              });
+              );
+              // Close stdin so interactive prompts (like rm -i) never hang forever
+              child.stdin?.end();
               return;
             }
             if (name === "start_background") {
