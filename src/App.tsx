@@ -17,6 +17,7 @@ import {
   GitFork,
   Globe,
   HardDrive,
+  KeyRound,
   LayoutGrid,
   Mic,
   MicOff,
@@ -64,6 +65,7 @@ import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
 import { MediaPreviewModal, type PreviewMediaItem } from "./components/MediaPreviewModal";
+import { CredentialsVaultModal } from "./components/CredentialsVaultModal";
 import { OnboardingModal } from "./components/OnboardingModal";
 import {
   ProjectSettingsModal,
@@ -407,6 +409,7 @@ export default function App() {
   };
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [composerPreview, setComposerPreview] = useState<PreviewMediaItem | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const dragCounterRef = useRef(0);
   const attachDroppedFiles = async (fileList: FileList | File[]) => {
@@ -2005,6 +2008,15 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setVaultOpen(true)}
+              className="rounded-md p-1.5 text-ink-muted transition hover:bg-hover hover:text-ink-strong"
+              title="Credentials Vault (SSH, FTP, API keys, passwords)"
+              aria-label="Credentials Vault"
+            >
+              <KeyRound className="h-4 w-4" />
+            </button>
             {view === "chat" && activeConv && (
               <button
                 type="button"
@@ -2734,6 +2746,17 @@ export default function App() {
                         >
                           <Globe className="h-4 w-4 text-ink-muted" />
                           <span>Browser</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachMenuOpen(false);
+                            setVaultOpen(true);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-ink-strong transition hover:bg-hover"
+                        >
+                          <KeyRound className="h-4 w-4 text-ink-muted" />
+                          <span>Credentials Vault</span>
                         </button>
                         <button
                           type="button"
@@ -3617,6 +3640,19 @@ export default function App() {
         </div>
       )}
 
+      <CredentialsVaultModal
+        open={vaultOpen}
+        onClose={() => setVaultOpen(false)}
+        onInsertReference={(cred) => {
+          setInput((prev) =>
+            `${prev ? `${prev} ` : ""}[Use saved credential: "${cred.label}" (${cred.kind}${
+              cred.username ? `, user: ${cred.username}` : ""
+            }${cred.host ? `, host: ${cred.host}` : ""})]`
+          );
+          setView("chat");
+          inputRef.current?.focus();
+        }}
+      />
       <MediaPreviewModal item={composerPreview} onClose={() => setComposerPreview(null)} />
       {addingOrg && (
         <div

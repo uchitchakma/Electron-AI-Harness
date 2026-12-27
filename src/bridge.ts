@@ -3,6 +3,7 @@ import { buildActiveSkillsPrompt } from "./skills";
 import { BUILTIN_TOOL_SPECS, executeRemoteTool } from "./agent/tools";
 import { executeMcpToolCall, getConnectedMcpToolSpecs } from "./agent/mcp";
 import { evaluatePermission } from "./agent/permissions";
+import { buildVaultSummaryForPrompt } from "./components/CredentialsVaultModal";
 
 declare global {
   interface Window {
@@ -112,7 +113,7 @@ export async function sendTurn(params: {
               "6. Be concise, accurate, and cite real tool output — never fabricate paths, sizes, or results.",
               "7. When answering with user screenshots or browser_screenshot output, locate the exact UI code and fix it cleanly.",
             ].join("\n")
-          : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock,
+          : "You are a helpful, concise AI assistant inside Electron AI Harness.") + skillsBlock + (includeTools ? buildVaultSummaryForPrompt() : ""),
       },
       ...history
         .filter(
