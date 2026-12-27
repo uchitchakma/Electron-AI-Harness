@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   Cpu,
@@ -32,6 +33,7 @@ import {
   Shield,
   Square,
   SquarePen,
+  TextSearch,
   Trash2,
   X,
 } from "lucide-react";
@@ -187,16 +189,9 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchScope, setSearchScope] = useState<"all" | "projects" | "chats" | "messages">("all");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSearchOpen((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState("");
+  const [inChatMatchIdx, setInChatMatchIdx] = useState(0);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     message: string;
@@ -329,6 +324,19 @@ export default function App() {
     loadJson<TeamMessage[]>(STORAGE_TEAM_MSGS, [])
   );
   const [view, setView] = useState<MainView>("chat");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && view === "chat" && activeConvId) {
+        e.preventDefault();
+        setInChatSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, activeConvId]);
   const [mode, setMode] = useState<AgentMode>("turbo");
   const [input, setInput] = useState("");
   const inputBeforeVoiceRef = useRef<string | null>(null);
@@ -1666,6 +1674,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1">
+            {view === "chat" && activeConv && (
+              <button
+                type="button"
+                onClick={() => setInChatSearchOpen((v) => !v)}
+                className={`rounded-md p-1.5 transition ${
+                  inChatSearchOpen
+                    ? "bg-accent-soft text-accent"
+                    : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                }`}
+                title="Find in this chat (Cmd+F)"
+                aria-label="Find in this chat"
+              >
+                <TextSearch className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => openSettings("models")}
@@ -1790,13 +1813,111 @@ export default function App() {
                   </div>
                 ) : (
                   <>
-                    {activeConv.messages.map((msg) => (
-                      <MessageRow
-                        key={msg.id}
-                        message={msg}
-                        showStepsVerbose={settings.conversationSteps === "verbose"}
-                      />
-                    ))}
+                    {inChatSearchOpen && (() => {
+                      const q = inChatQuery.trim().toLowerCase();
+                      const matchIds = q
+                        ? activeConv.messages
+                            .filter((m) => m.content.toLowerCase().includes(q))
+                            .map((m) => m.id)
+                        : [];
+                      const safeIdx =
+                        matchIds.length > 0 ? inChatMatchIdx % matchIds.length : 0;
+                      const jumpTo = (nextIdx: number) => {
+                        if (matchIds.length === 0) return;
+                        const wrapped = (nextIdx + matchIds.length) % matchIds.length;
+                        setInChatMatchIdx(wrapped);
+                        const el = document.getElementById(`msg-${matchIds[wrapped]}`);
+                        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      };
+                      return (
+                        <div className="sticky top-0 z-20 mb-4 flex items-center gap-2 rounded-xl border border-line bg-card/95 px-3 py-2 shadow-lg backdrop-blur-sm">
+                          <TextSearch className="h-4 w-4 shrink-0 text-accent" />
+                          <input
+                            autoFocus
+                            value={inChatQuery}
+                            onChange={(e) => {
+                              setInChatQuery(e.target.value);
+                              setInChatMatchIdx(0);
+                              const nextQ = e.target.value.trim().toLowerCase();
+                              if (nextQ) {
+                                const first = activeConv.messages.find((m) =>
+                                  m.content.toLowerCase().includes(nextQ)
+                                );
+                                if (first) {
+                                  document
+                                    .getElementById(`msg-${first.id}`)
+                                    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                                }
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setInChatSearchOpen(false);
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                jumpTo(safeIdx + (e.shiftKey ? -1 : 1));
+                              }
+                            }}
+                            placeholder="Find keyword in this chat…"
+                            className="min-w-0 flex-1 bg-transparent text-xs text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                          />
+                          <span className="shrink-0 font-mono text-[11px] text-ink-subtle">
+                            {q
+                              ? matchIds.length > 0
+                                ? `${safeIdx + 1}/${matchIds.length}`
+                                : "0/0"
+                              : ""}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={matchIds.length === 0}
+                            onClick={() => jumpTo(safeIdx - 1)}
+                            className="rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
+                            aria-label="Previous match"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={matchIds.length === 0}
+                            onClick={() => jumpTo(safeIdx + 1)}
+                            className="rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
+                            aria-label="Next match"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInChatSearchOpen(false);
+                              setInChatQuery("");
+                            }}
+                            className="rounded p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                            aria-label="Close in-chat search"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })()}
+                    {activeConv.messages.map((msg) => {
+                      const q = inChatSearchOpen ? inChatQuery.trim().toLowerCase() : "";
+                      const isMatch = q.length > 0 && msg.content.toLowerCase().includes(q);
+                      return (
+                        <div
+                          key={msg.id}
+                          id={`msg-${msg.id}`}
+                          className={`rounded-2xl transition ${
+                            isMatch ? "ring-2 ring-accent/50 bg-accent-soft/20 p-2 -mx-2" : ""
+                          }`}
+                        >
+                          <MessageRow
+                            message={msg}
+                            showStepsVerbose={settings.conversationSteps === "verbose"}
+                          />
+                        </div>
+                      );
+                    })}
                     {busy && (
                       <div className="flex items-center gap-2 text-xs text-ink-muted">
                         <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
