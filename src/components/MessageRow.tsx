@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
+  ExternalLink,
   FileCode2,
   FolderSearch,
   GitBranch,
@@ -333,6 +335,47 @@ function ToolStepCard({ step, defaultOpen = false }: { step: ToolResult; default
   );
 }
 
+function extractMediaFromText(content: string): Array<{ kind: "image" | "video"; url: string; label?: string }> {
+  const found: Array<{ kind: "image" | "video"; url: string; label?: string }> = [];
+  const seen = new Set<string>();
+  const add = (kind: "image" | "video", url: string, label?: string) => {
+    const clean = url.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    found.push({ kind, url: clean, label });
+  };
+
+  // Markdown images: ![alt](url)
+  const mdRe = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+|data:image\/[^\s)]+)\)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = mdRe.exec(content)) !== null) {
+    add("image", m[2], m[1] || undefined);
+  }
+
+  // Direct video URLs
+  const vidRe = /(https?:\/\/[^\s"'<>]+\.(?:mp4|webm|mov)(?:\?[^\s"'<>]*)?)/gi;
+  while ((m = vidRe.exec(content)) !== null) {
+    add("video", m[1]);
+  }
+
+  // Direct image URLs
+  const imgRe = /(https?:\/\/[^\s"'<>]+\.(?:png|jpe?g|webp|gif)(?:\?[^\s"'<>]*)?)/gi;
+  while ((m = imgRe.exec(content)) !== null) {
+    add("image", m[1]);
+  }
+  return found;
+}
+
+function downloadMedia(url: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
 export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean }> = ({
   message,
   showStepsVerbose = false,
@@ -411,6 +454,81 @@ export const MessageRow: React.FC<{ message: Message; showStepsVerbose?: boolean
       )}
 
       {message.content && <SimpleMarkdown content={message.content} />}
+
+      {(() => {
+        const explicit = message.media ?? [];
+        const inline = extractMediaFromText(message.content || "").filter(
+          (item) => !explicit.some((e) => e.url === item.url)
+        );
+        const allMedia = [
+          ...explicit.map((e) => ({ kind: e.kind, url: e.url, label: e.prompt, filename: e.filename })),
+          ...inline.map((e) => ({ kind: e.kind, url: e.url, label: e.label, filename: undefined })),
+        ];
+        if (allMedia.length === 0) return null;
+        return (
+          <div className="flex flex-wrap gap-3 pt-1">
+            {allMedia.map((item, idx) => {
+              const defaultName =
+                item.filename ||
+                `electron-${item.kind}-${idx + 1}.${
+                  item.kind === "video" ? "mp4" : item.kind === "audio" ? "mp3" : "png"
+                }`;
+              return (
+                <div
+                  key={`${item.url}-${idx}`}
+                  className="max-w-md w-full overflow-hidden rounded-2xl border border-line bg-card/80 shadow-sm sm:w-auto"
+                >
+                  {item.kind === "video" ? (
+                    <video
+                      src={item.url}
+                      controls
+                      playsInline
+                      className="max-h-72 w-full bg-black object-contain"
+                    />
+                  ) : item.kind === "audio" ? (
+                    <div className="p-3">
+                      <audio src={item.url} controls className="w-64 max-w-full" />
+                    </div>
+                  ) : (
+                    <a href={item.url} target="_blank" rel="noreferrer" className="block">
+                      <img
+                        src={item.url}
+                        alt={item.label || `Generated image ${idx + 1}`}
+                        className="max-h-80 w-full bg-canvas object-contain"
+                      />
+                    </a>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t border-line/70 px-3 py-1.5 text-[11px]">
+                    <span className="min-w-0 truncate text-ink-muted">
+                      {item.label || (item.kind === "video" ? "Video" : item.kind === "audio" ? "Audio" : "Image")}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                        title="Open full size"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => downloadMedia(item.url, defaultName)}
+                        className="inline-flex items-center gap-1 rounded-md border border-line bg-canvas px-2 py-0.5 font-medium text-ink-strong hover:border-accent hover:text-accent"
+                        title="Download"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>Download</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       <div className="flex items-center gap-2 pt-0.5 text-ink-subtle">
         <button

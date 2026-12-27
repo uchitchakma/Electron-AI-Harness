@@ -852,6 +852,79 @@ function localAgentPlugin(): Plugin {
           }
         });
       });
+
+      // Live image generation proxy for OpenAI-compatible /images/generations endpoints
+      server.middlewares.use("/api/media/image", (req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+          return;
+        }
+        let raw = "";
+        req.on("data", (chunk: any) => {
+          raw += chunk;
+        });
+        req.on("end", async () => {
+          try {
+            const payload = JSON.parse(raw || "{}");
+            const baseUrl = String(payload.baseUrl || "").trim().replace(/\/+$/, "");
+            const apiKey = String(payload.apiKey || "").trim();
+            const prompt = String(payload.prompt || "").trim();
+            const size = String(payload.size || "1024x1024").trim();
+            if (!baseUrl || !prompt) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: "Missing provider baseUrl or prompt." }));
+              return;
+            }
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+            const imgModel = baseUrl.includes("api.openai.com")
+              ? "gpt-image-1"
+              : baseUrl.includes("generativelanguage.googleapis.com")
+                ? "imagen-3.0-generate-002"
+                : String(payload.model || "gpt-image-1");
+
+            const upstream = await fetch(`${baseUrl}/images/generations`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ model: imgModel, prompt, size, n: 1 }),
+            });
+            const data = await upstream.json().catch(() => ({}));
+            if (!upstream.ok) {
+              res.statusCode = upstream.status;
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: data?.error?.message || `HTTP ${upstream.status}`,
+                })
+              );
+              return;
+            }
+            const first = data?.data?.[0];
+            const url = first?.url
+              ? String(first.url)
+              : first?.b64_json
+                ? `data:image/png;base64,${first.b64_json}`
+                : "";
+            if (!url) {
+              res.statusCode = 502;
+              res.end(JSON.stringify({ ok: false, error: "Provider returned no image data." }));
+              return;
+            }
+            res.end(JSON.stringify({ ok: true, url, model: imgModel }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            );
+          }
+        });
+      });
     },
   };
 }

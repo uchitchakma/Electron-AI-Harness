@@ -1,4 +1,4 @@
-import type { AgentMode, Message, ModelProfile, ToolResult } from "./types";
+import type { AgentMode, MediaAttachment, Message, ModelProfile, ToolResult } from "./types";
 import { buildActiveSkillsPrompt } from "./skills";
 import { BUILTIN_TOOL_SPECS, executeRemoteTool } from "./agent/tools";
 import { executeMcpToolCall, getConnectedMcpToolSpecs } from "./agent/mcp";
@@ -122,6 +122,7 @@ export async function sendTurn(params: {
     };
 
     const toolSteps: ToolResult[] = [];
+    const mediaAttachments: MediaAttachment[] = [];
 
     for (let step = 0; step < 30; step++) {
       compactApiMessages();
@@ -237,6 +238,7 @@ export async function sendTurn(params: {
           id: uid(),
           role: "assistant",
           content: messageContent,
+          media: mediaAttachments.length > 0 ? mediaAttachments : undefined,
           thought: reasoningContent,
           tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
           created_at: new Date().toISOString(),
@@ -330,6 +332,63 @@ export async function sendTurn(params: {
               summary: "failed",
             };
           }
+        } else if (name === "generate_image") {
+          const started = performance.now();
+          const prompt = String(parsedArgs.prompt ?? "").trim();
+          const size = String(parsedArgs.size ?? "1024x1024").trim();
+          onToken?.(`Generating image…`);
+          try {
+            const r = await fetch("/api/media/image", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal,
+              body: JSON.stringify({
+                baseUrl: model.base_url.trim().replace(/\/+$/, ""),
+                apiKey: model.api_key ?? "",
+                model: resolvedModelId,
+                prompt,
+                size,
+              }),
+            });
+            const data = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+            if (r.ok && data?.ok && data?.url) {
+              mediaAttachments.push({
+                kind: "image",
+                url: String(data.url),
+                prompt,
+                filename: `electron-image-${Date.now()}.png`,
+              });
+              result = {
+                tool_call_id: callId,
+                name,
+                args: parsedArgs,
+                output: `Image generated successfully with ${data.model}. Displayed inline with download button.`,
+                is_error: false,
+                duration_ms: Math.round(performance.now() - started),
+                summary: `${data.model} · ${size}`,
+              };
+            } else {
+              result = {
+                tool_call_id: callId,
+                name,
+                args: parsedArgs,
+                output: `Image generation failed: ${data?.error ?? `HTTP ${r.status}`}. Connect an image-capable provider (OpenAI, Gemini) or an MCP plugin like Higgsfield AI.`,
+                is_error: true,
+                duration_ms: Math.round(performance.now() - started),
+                summary: "failed",
+              };
+            }
+          } catch (imgErr) {
+            result = {
+              tool_call_id: callId,
+              name,
+              args: parsedArgs,
+              output: imgErr instanceof Error ? imgErr.message : String(imgErr),
+              is_error: true,
+              duration_ms: Math.round(performance.now() - started),
+              summary: "failed",
+            };
+          }
         } else if (name.startsWith("mcp__")) {
           onToken?.(`Calling MCP tool \`${name}\`…`);
           result = await executeMcpToolCall(callId, name, parsedArgs, signal);
@@ -367,6 +426,7 @@ export async function sendTurn(params: {
     return {
       id: uid(),
       role: "assistant",
+      media: mediaAttachments.length > 0 ? mediaAttachments : undefined,
       tool_steps: toolSteps.length > 0 ? toolSteps : undefined,
       content: "Reached maximum agent steps (30).",
       created_at: new Date().toISOString(),

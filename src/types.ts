@@ -42,11 +42,19 @@ export interface PermissionRule {
   effect: PermissionEffect;
 }
 
+export interface MediaAttachment {
+  kind: "image" | "video" | "audio";
+  url: string;
+  prompt?: string;
+  filename?: string;
+}
+
 export interface Message {
   id: string;
   role: Role;
   content: string;
   images?: string[]; // data URLs (screenshots pasted/attached by user)
+  media?: MediaAttachment[]; // generated or returned images/videos/audio
   thought?: string;
   tool_calls?: ToolCall[];
   tool_result?: ToolResult;

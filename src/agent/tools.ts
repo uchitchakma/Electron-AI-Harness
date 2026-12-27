@@ -285,6 +285,21 @@ export const BUILTIN_TOOL_SPECS: OpenAiToolSpec[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description: "Generate an image from a text prompt when an image-capable provider (OpenAI, Gemini, or OpenAI-compatible /images/generations endpoint) is configured. Displays the image inline with a download button.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", description: "Detailed description of the image to generate." },
+          size: { type: "string", description: "Image size such as '1024x1024', '1536x1024', or '1024x1536'." },
+        },
+        required: ["prompt"],
+      },
+    },
+  },
 ];
 
 export async function executeRemoteTool(params: {
