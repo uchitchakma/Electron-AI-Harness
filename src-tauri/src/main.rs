@@ -1,9 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use harness_core::{build_provider, AgentEvent, AgentRunner, Message, ModelProfile, ProviderKind, ToolExecutor};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
 
 const AGENT_BROWSER_LABEL: &str = "electron-browser";
+
+struct PickedQueue(Mutex<Option<String>>);
 
 fn resolve_bundled_model_path(app: &AppHandle, raw: &str) -> String {
     let p = std::path::Path::new(raw);
@@ -111,8 +114,13 @@ fn browser_open(
     let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()))
         .user_agent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15")
         .on_navigation(move |nav_url| {
-            if nav_url.scheme() == "electron-pick" {
+            if nav_url.host_str() == Some("electron-pick.local") || nav_url.scheme() == "electron-pick" {
                 let raw = nav_url.as_str().to_string();
+                if let Some(q) = app_for_nav.try_state::<PickedQueue>() {
+                    if let Ok(mut guard) = q.0.lock() {
+                        *guard = Some(raw.clone());
+                    }
+                }
                 let _ = app_for_nav.emit("browser-element-picked", raw);
                 return false;
             }
@@ -175,6 +183,11 @@ fn browser_eval(app: AppHandle, script: String) -> Result<(), String> {
         .get_webview(AGENT_BROWSER_LABEL)
         .ok_or_else(|| "Native browser is not open yet.".to_string())?;
     wv.eval(&script).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn browser_take_picked(state: tauri::State<PickedQueue>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut g| g.take())
 }
 
 #[tauri::command]
@@ -312,6 +325,7 @@ fn browser_download_url(url: String) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
+        .manage(PickedQueue(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             default_models,
             run_agent_turn,
@@ -321,6 +335,7 @@ fn main() {
             browser_set_zoom,
             browser_eval,
             browser_get_url,
+            browser_take_picked,
             open_external_url,
             browser_capture_screenshot,
             browser_download_url
