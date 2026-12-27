@@ -184,6 +184,19 @@ export default function App() {
   const [renameDraft, setRenameDraft] = useState("");
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
   const [deletedModalOpen, setDeletedModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<"all" | "projects" | "chats" | "messages">("all");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     message: string;
@@ -1631,8 +1644,9 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => openSettings("general")}
-              className="hidden rounded-md p-1.5 text-ink-subtle transition hover:bg-hover hover:text-ink-strong sm:inline-flex"
+              onClick={() => setSearchOpen(true)}
+              className="inline-flex rounded-md p-1.5 text-ink-subtle transition hover:bg-hover hover:text-ink-strong"
+              title="Search projects, chats & messages (Cmd+K)"
               aria-label="Search"
             >
               <Search className="h-3.5 w-3.5" />
@@ -2235,6 +2249,218 @@ export default function App() {
               }
             }}
           />
+        );
+      })()}
+
+      {searchOpen && (() => {
+        const q = searchQuery.trim().toLowerCase();
+        const projMatches =
+          searchScope === "all" || searchScope === "projects"
+            ? activeProjects.filter(
+                (p) =>
+                  !q ||
+                  p.name.toLowerCase().includes(q) ||
+                  p.path.toLowerCase().includes(q)
+              )
+            : [];
+        const chatMatches =
+          searchScope === "all" || searchScope === "chats"
+            ? visibleConvs.filter(
+                (c) => !q || c.title.toLowerCase().includes(q)
+              )
+            : [];
+        const msgMatches: Array<{
+          conv: Conversation;
+          role: string;
+          snippet: string;
+          matchIdx: number;
+        }> = [];
+        if (q && (searchScope === "all" || searchScope === "messages")) {
+          for (const c of visibleConvs) {
+            for (const m of c.messages) {
+              const lower = m.content.toLowerCase();
+              const idx = lower.indexOf(q);
+              if (idx !== -1) {
+                const start = Math.max(0, idx - 36);
+                const end = Math.min(m.content.length, idx + q.length + 54);
+                const raw = m.content.slice(start, end).replace(/\s+/g, " ");
+                msgMatches.push({
+                  conv: c,
+                  role: m.role === "user" ? "You" : "Assistant",
+                  snippet: `${start > 0 ? "…" : ""}${raw}${end < m.content.length ? "…" : ""}`,
+                  matchIdx: msgMatches.length,
+                });
+                if (msgMatches.length >= 25) break;
+              }
+            }
+            if (msgMatches.length >= 25) break;
+          }
+        }
+        const total = projMatches.length + chatMatches.length + msgMatches.length;
+
+        return (
+          <div
+            className="fixed inset-0 z-[80] flex items-start justify-center bg-black/45 p-3 pt-[10vh] backdrop-blur-[2px]"
+            onClick={() => setSearchOpen(false)}
+          >
+            <div
+              className="flex max-h-[75vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
+                <Search className="h-4 w-4 shrink-0 text-ink-muted" />
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setSearchOpen(false);
+                  }}
+                  placeholder="Search projects, chats, or keywords inside messages…"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-ink-strong placeholder:text-ink-subtle focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="rounded p-1 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 border-b border-line/70 px-4 py-2">
+                {(["all", "projects", "chats", "messages"] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    type="button"
+                    onClick={() => setSearchScope(sc)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium capitalize transition ${
+                      searchScope === sc
+                        ? "bg-accent-soft text-accent"
+                        : "text-ink-muted hover:bg-hover hover:text-ink-strong"
+                    }`}
+                  >
+                    {sc}
+                  </button>
+                ))}
+                <span className="ml-auto text-[10px] text-ink-subtle">
+                  {total} {total === 1 ? "result" : "results"}
+                </span>
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto p-3">
+                {total === 0 ? (
+                  <p className="py-8 text-center text-xs text-ink-subtle">
+                    {q
+                      ? `No matches for "${searchQuery}".`
+                      : "Type a keyword to search projects, chats, and message contents."}
+                  </p>
+                ) : (
+                  <>
+                    {projMatches.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          Projects ({projMatches.length})
+                        </div>
+                        {projMatches.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setWorkspacePath(p.path);
+                              setExpandedProjects((prev) => ({ ...prev, [p.id]: true }));
+                              setView("chat");
+                              setSearchOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-hover"
+                          >
+                            <Folder className="h-4 w-4 shrink-0 text-accent" />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-ink-strong">
+                                {p.name}
+                              </div>
+                              <div className="truncate font-mono text-[10px] text-ink-subtle">
+                                {p.path}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {chatMatches.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          Conversations ({chatMatches.length})
+                        </div>
+                        {chatMatches.slice(0, 12).map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setWorkspacePath(c.projectPath ?? "public");
+                              setActiveConvId(c.id);
+                              setView("chat");
+                              setSearchOpen(false);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-hover"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-medium text-ink-strong">
+                                {c.title}
+                              </div>
+                              <div className="truncate text-[10px] text-ink-subtle">
+                                {c.projectPath ?? "public"} · {c.messages.length} msgs
+                              </div>
+                            </div>
+                            <span className="shrink-0 text-[10px] text-ink-subtle">
+                              {relativeTime(c.updated_at)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {msgMatches.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                          In Messages ({msgMatches.length})
+                        </div>
+                        {msgMatches.map((hit) => (
+                          <button
+                            key={`${hit.conv.id}-${hit.matchIdx}`}
+                            type="button"
+                            onClick={() => {
+                              setWorkspacePath(hit.conv.projectPath ?? "public");
+                              setActiveConvId(hit.conv.id);
+                              setView("chat");
+                              setSearchOpen(false);
+                            }}
+                            className="flex w-full flex-col gap-0.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-hover"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="truncate font-semibold text-ink-strong">
+                                {hit.conv.title}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-ink-subtle">
+                                {hit.role}
+                              </span>
+                            </div>
+                            <div className="line-clamp-2 text-[11px] text-ink-muted">
+                              {hit.snippet}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         );
       })()}
 
