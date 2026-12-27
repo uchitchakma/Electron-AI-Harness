@@ -779,6 +779,45 @@ function localAgentPlugin(): Plugin {
         res.end(JSON.stringify({ ok: true, tasks }));
       });
 
+      // Live Playwright browser navigation actions (back / forward / reload)
+      server.middlewares.use("/api/browser/action", (req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk: any) => (body += chunk));
+        req.on("end", async () => {
+          try {
+            const { action } = JSON.parse(body || "{}");
+            if (!pwPage || pwPage.isClosed?.()) {
+              res.end(JSON.stringify({ ok: false, error: "No active browser page." }));
+              return;
+            }
+            if (action === "back") await pwPage.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+            else if (action === "forward") await pwPage.goForward({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+            else if (action === "reload") await pwPage.reload({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+            await pwPage.waitForTimeout(250);
+            const [buf, title] = await Promise.all([
+              pwPage.screenshot({ type: "jpeg", quality: 68 }),
+              pwPage.title().catch(() => ""),
+            ]);
+            res.end(
+              JSON.stringify({
+                ok: true,
+                url: pwPage.url(),
+                title: title || "",
+                screenshot: `data:image/jpeg;base64,${(buf as Buffer).toString("base64")}`,
+              })
+            );
+          } catch (err) {
+            res.end(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+          }
+        });
+      });
+
       // Live Playwright browser frame snapshot for the inbuilt Right Panel browser
       server.middlewares.use("/api/browser/frame", (_req: any, res: any) => {
         res.setHeader("Content-Type", "application/json");

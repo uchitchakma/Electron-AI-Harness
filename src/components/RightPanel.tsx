@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -405,6 +407,31 @@ export const RightPanel: React.FC<{
     }
   };
 
+  const runLiveBrowserAction = async (action: "back" | "forward" | "reload") => {
+    setLiveBusy(true);
+    try {
+      const res = await fetch("/api/browser/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (data?.ok && onLiveBrowserUpdate) {
+        onLiveBrowserUpdate({
+          url: data.url || "",
+          title: data.title || "",
+          screenshot: data.screenshot,
+          action,
+          updatedAt: Date.now(),
+        });
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLiveBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (!plusMenuOpen) return;
     const onDown = (e: MouseEvent) => {
@@ -474,7 +501,7 @@ export const RightPanel: React.FC<{
       id: uid(),
       kind,
       title,
-      ...(kind === "browser" ? { url: initialUrl, committedUrl: initialUrl } : {}),
+      ...(kind === "browser" ? { url: initialUrl, committedUrl: initialUrl, liveMode: true } : {}),
       ...(kind === "terminal" ? { termLines: [], termInput: "", termBusy: false } : {}),
       ...(kind === "side" ? { sideMsgs: [], sideInput: opts?.initialSideInput ?? "", sideBusy: false } : {}),
     };
@@ -483,6 +510,7 @@ export const RightPanel: React.FC<{
     if (kind === "review") void loadReview();
     if (kind === "file") void loadDirectory(".");
     if (kind === "terminal") void loadBgTasks();
+    if (kind === "browser") void navigateLiveBrowser(initialUrl);
   };
 
   const closeTab = (id: string, e: React.MouseEvent) => {
@@ -1312,6 +1340,7 @@ export const RightPanel: React.FC<{
 
             {activeTab.kind === "browser" && (
               <div className="flex flex-1 flex-col overflow-hidden">
+                {/* Antigravity-style browser toolbar */}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -1323,21 +1352,50 @@ export const RightPanel: React.FC<{
                       void navigateLiveBrowser(normalized);
                     }
                   }}
-                  className="flex items-center gap-1.5 border-b border-line/70 p-2"
+                  className="flex items-center gap-1 border-b border-line/70 bg-card/60 px-2 py-1.5"
                 >
-                  <input
-                    value={activeTab.url ?? ""}
-                    onChange={(e) => updateTab(activeTab.id, { url: e.target.value })}
-                    className="min-w-0 flex-1 rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] text-ink-strong focus:border-accent focus:outline-none"
-                    placeholder="https://..."
-                  />
                   <button
-                    type="submit"
-                    disabled={liveBusy}
-                    className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] font-medium text-ink-strong transition hover:border-accent disabled:opacity-50"
+                    type="button"
+                    onClick={() => void runLiveBrowserAction("back")}
+                    disabled={!activeTab.liveMode || liveBusy}
+                    className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
+                    title="Back"
                   >
-                    Go
+                    <ArrowLeft className="h-3.5 w-3.5" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void runLiveBrowserAction("forward")}
+                    disabled={!activeTab.liveMode || liveBusy}
+                    className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
+                    title="Forward"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      activeTab.liveMode
+                        ? void runLiveBrowserAction("reload")
+                        : updateTab(activeTab.id, { committedUrl: activeTab.url || DEFAULT_BROWSER_URL })
+                    }
+                    disabled={liveBusy}
+                    className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
+                    title="Reload"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${liveBusy ? "animate-spin" : ""}`} />
+                  </button>
+
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1">
+                    <Globe className="h-3 w-3 shrink-0 text-ink-subtle" />
+                    <input
+                      value={activeTab.url ?? ""}
+                      onChange={(e) => updateTab(activeTab.id, { url: e.target.value })}
+                      className="min-w-0 flex-1 bg-transparent text-[11px] text-ink-strong focus:outline-none"
+                      placeholder="https://www.google.com"
+                    />
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1348,71 +1406,49 @@ export const RightPanel: React.FC<{
                         void navigateLiveBrowser(raw);
                       }
                     }}
-                    className={`rounded-lg border px-2 py-1 text-[10px] font-medium transition ${
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
                       activeTab.liveMode
                         ? "border-accent bg-accent-soft text-accent"
                         : "border-line bg-card text-ink-muted hover:text-ink-strong"
                     }`}
                     title={
                       activeTab.liveMode
-                        ? "Showing live Chromium (works on Google, YouTube, etc.). Click for iframe mode."
-                        : "Switch to live Chromium mode (works on sites that block iframes)"
+                        ? "Live Chromium mode (works on Google, YouTube, etc.). Click for iframe mode."
+                        : "Switch to Live Chromium mode"
                     }
                   >
                     {activeTab.liveMode ? "Live" : "Iframe"}
                   </button>
+
+                  {(liveBrowser?.url || activeTab.committedUrl) && (
+                    <a
+                      href={liveBrowser?.url || activeTab.committedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong"
+                      title="Open in system browser"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
                 </form>
 
                 {activeTab.liveMode ? (
                   <div className="flex flex-1 flex-col overflow-hidden bg-canvas">
-                    <div className="flex items-center justify-between gap-2 border-b border-line/60 bg-sidebar/50 px-2.5 py-1.5 text-[10px] text-ink-muted">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                        <span className="truncate font-medium text-ink-strong">
-                          {liveBusy
-                            ? "Loading…"
-                            : liveBrowser?.action
-                              ? `Agent · ${liveBrowser.action}`
-                              : "Live Chromium"}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void refreshLiveBrowserFrame("refresh")}
-                          className="rounded p-1 hover:bg-hover hover:text-ink-strong"
-                          title="Refresh live screenshot"
-                        >
-                          <RefreshCw className={`h-3 w-3 ${liveBusy ? "animate-spin" : ""}`} />
-                        </button>
-                        {(liveBrowser?.url || activeTab.committedUrl) && (
-                          <a
-                            href={liveBrowser?.url || activeTab.committedUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rounded p-1 hover:bg-hover hover:text-ink-strong"
-                            title="Open in system browser"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-1 items-start justify-center overflow-auto bg-[#111]/5 p-1">
+                    <div className="flex flex-1 items-start justify-center overflow-auto bg-white">
                       {liveBrowser?.screenshot ? (
                         <img
                           src={liveBrowser.screenshot}
                           alt={liveBrowser.title || "Live agent browser"}
-                          className="w-full rounded border border-line/60 object-contain shadow-sm"
+                          className="w-full object-contain"
                         />
                       ) : (
-                        <div className="flex h-full flex-col items-center justify-center px-4 text-center text-[11px] text-ink-muted">
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-canvas px-4 text-center text-[11px] text-ink-muted">
                           <Globe className="mb-2 h-6 w-6 text-ink-subtle" />
                           <p>
                             {liveBusy
                               ? "Opening page in Chromium…"
-                              : "Ask the AI to open a site or press Go above."}
+                              : "Enter a URL above or ask the AI to browse."}
                           </p>
                         </div>
                       )}
