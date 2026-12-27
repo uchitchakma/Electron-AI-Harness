@@ -126,6 +126,7 @@ interface SettingsModalProps {
   onRemoveModel: (id: string) => void;
   onToggleModel: (id: string) => void;
   onWorkspaceChange: (path: string) => void;
+  onOpenOnboarding?: () => void;
 }
 
 const NAV_GROUPS: Array<{
@@ -227,6 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRemoveModel,
   onToggleModel,
   onWorkspaceChange,
+  onOpenOnboarding,
 }) => {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [mobileSubpageOpen, setMobileSubpageOpen] = useState(false);
@@ -1429,7 +1431,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </section>
 
                 <section className="space-y-2">
-                  <h3 className="px-1 text-xs font-semibold text-ink-strong">System OS Permissions</h3>
+                  <div className="flex items-center justify-between px-1">
+                    <h3 className="text-xs font-semibold text-ink-strong">System OS Permissions</h3>
+                    {onOpenOnboarding && (
+                      <button
+                        type="button"
+                        onClick={onOpenOnboarding}
+                        className="text-xs font-medium text-accent hover:underline"
+                      >
+                        Open OS Setup Guide →
+                      </button>
+                    )}
+                  </div>
                   <div className="divide-y divide-line rounded-xl border border-line bg-card/60">
                     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">

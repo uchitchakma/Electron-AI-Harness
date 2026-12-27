@@ -52,6 +52,7 @@ import { AutomationsView } from "./components/AutomationsView";
 import { RightPanel } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
 import { ElectronLogo } from "./components/ElectronLogo";
+import { OnboardingModal } from "./components/OnboardingModal";
 
 const STORAGE_MODELS = "eai_harness_models_v1";
 const STORAGE_CONVS = "eai_harness_conversations_v2";
@@ -62,6 +63,7 @@ const STORAGE_AUTOMATIONS = "eai_harness_automations_v1";
 const STORAGE_PROJECTS = "eai_harness_projects_v1";
 const STORAGE_ORGS = "eai_harness_orgs_v2";
 const STORAGE_TEAM_MSGS = "eai_harness_team_msgs_v1";
+const STORAGE_ONBOARDING = "eai_harness_onboarding_done_v1";
 
 interface ProjectItem {
   id: string;
@@ -232,6 +234,21 @@ export default function App() {
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    try {
+      return localStorage.getItem(STORAGE_ONBOARDING) !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const finishOnboarding = () => {
+    setOnboardingOpen(false);
+    try {
+      localStorage.setItem(STORAGE_ONBOARDING, "1");
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1481,6 +1498,16 @@ export default function App() {
           });
         }}
         onWorkspaceChange={setWorkspacePath}
+        onOpenOnboarding={() => {
+          setSettingsOpen(false);
+          setOnboardingOpen(true);
+        }}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onComplete={finishOnboarding}
+        onOpenPermissions={() => openSettings("permissions")}
       />
     </div>
   );
