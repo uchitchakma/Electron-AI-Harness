@@ -731,9 +731,31 @@ export default function App() {
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
+  const ensureAutomationProject = (item: Pick<AutomationItem, "id" | "name" | "schedule">) => {
+    const autoPath = `automation:${item.id}`;
+    setProjects((prev) => {
+      if (prev.some((p) => p.path === autoPath)) {
+        return prev.map((p) =>
+          p.path === autoPath ? { ...p, name: item.name, deleted: false } : p
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `auto_proj_${item.id}`,
+          name: item.name,
+          path: autoPath,
+          description: `Scheduled automation: ${item.schedule}`,
+        },
+      ];
+    });
+    return autoPath;
+  };
+
   const executeAutomation = async (item: AutomationItem, slotKey?: string, openInChat = false) => {
     const runId = uid();
     const now = Date.now();
+    const autoProjectPath = ensureAutomationProject(item);
     const convId =
       item.runMode === "same_chat" && item.lastRunConvId ? item.lastRunConvId : uid();
     const targetModel =
@@ -778,9 +800,9 @@ export default function App() {
       return [
         {
           id: convId,
-          title: `[Auto] ${item.name}`.slice(0, 42),
-          project: projectLabel,
-          projectPath: workspaceRef.current,
+          title: `${item.name}`.slice(0, 42),
+          project: item.name,
+          projectPath: autoProjectPath,
           messages: [userMsg],
           updated_at: new Date().toISOString(),
         },
@@ -794,9 +816,12 @@ export default function App() {
     }
 
     try {
+      const toolWorkspace = workspaceRef.current.startsWith("automation:")
+        ? "public"
+        : workspaceRef.current;
       const reply = await sendTurn({
         model: targetModel,
-        workspacePath: workspaceRef.current,
+        workspacePath: toolWorkspace,
         history: [userMsg],
         mode: modeRef.current,
       });
@@ -1163,6 +1188,7 @@ export default function App() {
               runs: [],
             };
             setAutomations((prev) => [item, ...prev]);
+            ensureAutomationProject(item);
             createdAutoNotes.push(`> Created automation **${item.name}** (${item.schedule}) — live in **Automations**.`);
             return "";
           } catch {
@@ -2471,23 +2497,28 @@ export default function App() {
                 prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a))
               )
             }
-            onCreate={(draft) =>
-              setAutomations((prev) => [
-                {
-                  id: uid(),
-                  ...draft,
-                  enabled: true,
-                  lastRun: "Never",
-                  runs: [],
-                },
-                ...prev,
-              ])
-            }
-            onUpdate={(id, patch) =>
+            onCreate={(draft) => {
+              const created: AutomationItem = {
+                id: uid(),
+                ...draft,
+                enabled: true,
+                lastRun: "Never",
+                runs: [],
+              };
+              setAutomations((prev) => [created, ...prev]);
+              ensureAutomationProject(created);
+            }}
+            onUpdate={(id, patch) => {
               setAutomations((prev) =>
                 prev.map((a) => (a.id === id ? { ...a, ...patch } : a))
-              )
-            }
+              );
+              if (patch.name) {
+                const autoPath = `automation:${id}`;
+                setProjects((prev) =>
+                  prev.map((p) => (p.path === autoPath ? { ...p, name: patch.name! } : p))
+                );
+              }
+            }}
             onRunNow={(item) => {
               void executeAutomation(item, undefined, true);
             }}
