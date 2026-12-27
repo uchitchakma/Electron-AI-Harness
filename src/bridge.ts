@@ -83,7 +83,9 @@ export async function sendTurn(params: {
     const resolvedModelId = isGemini ? rawModelId.replace(/^models\//, "") : rawModelId;
     const includeTools = mode !== "chat";
 
-    const skillsBlock = buildActiveSkillsPrompt(includeTools);
+    // Native OpenAI/Gemini/Claude function calling handles tools directly —
+    // never inject the legacy local-GGUF `<tool>{...}</tool>` text skill here.
+    const skillsBlock = buildActiveSkillsPrompt(false);
     const allTools = includeTools
       ? [...BUILTIN_TOOL_SPECS, ...getConnectedMcpToolSpecs()]
       : [];
