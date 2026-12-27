@@ -796,47 +796,6 @@ export default function App() {
 
           {/* Scrollable Sections */}
           <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-0.5">
-            {pinnedConvs.length > 0 && (
-              <section>
-                <button
-                  type="button"
-                  onClick={() => toggleSection("pinned")}
-                  className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
-                >
-                  {openSections.pinned ? (
-                    <ChevronDown className="h-3 w-3" />
-                  ) : (
-                    <ChevronRight className="h-3 w-3" />
-                  )}
-                  <span>Pinned</span>
-                </button>
-                {openSections.pinned && (
-                <div className="space-y-0.5">
-                  {pinnedConvs.map((conv) => (
-                    <button
-                      key={conv.id}
-                      type="button"
-                      onClick={() => {
-                        setView("chat");
-                        setActiveConvId(conv.id);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition ${
-                        view === "chat" && conv.id === activeConvId
-                          ? "bg-hover font-medium text-ink-strong"
-                          : "text-ink hover:bg-hover/70"
-                      }`}
-                    >
-                      <span className="truncate">{conv.title}</span>
-                      <span className="shrink-0 text-[11px] text-ink-subtle">
-                        {relativeTime(conv.updated_at)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                )}
-              </section>
-            )}
-
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
                 <button
@@ -911,6 +870,64 @@ export default function App() {
               </div>
               )}
             </section>
+
+            {pinnedConvs.length > 0 && (
+              <section>
+                <button
+                  type="button"
+                  onClick={() => toggleSection("pinned")}
+                  className="mb-1 flex w-full items-center gap-1 px-2 text-[11px] font-medium text-ink-subtle hover:text-ink-strong"
+                >
+                  {openSections.pinned ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <Pin className="h-3 w-3 text-ink-subtle" />
+                  <span>Pinned Conversations</span>
+                </button>
+                {openSections.pinned && (
+                  <div className="space-y-0.5">
+                    {pinnedConvs.map((conv) => (
+                      <div
+                        key={conv.id}
+                        className={`group/pin flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] transition ${
+                          view === "chat" && conv.id === activeConvId
+                            ? "bg-hover font-medium text-ink-strong"
+                            : "text-ink hover:bg-hover/70"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setView("chat");
+                            setActiveConvId(conv.id);
+                            if (window.innerWidth < 1024) setSidebarOpen(false);
+                          }}
+                          className="min-w-0 flex-1 truncate text-left"
+                        >
+                          {conv.title}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePinConv(conv.id);
+                          }}
+                          title="Unpin"
+                          className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/pin:inline-flex"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                        <span className="shrink-0 text-[10px] text-ink-subtle group-hover/pin:hidden">
+                          {relativeTime(conv.updated_at)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             <section>
               <div className="mb-1 flex items-center justify-between px-2">
@@ -1168,43 +1185,192 @@ export default function App() {
                     </div>
                   );
                 })}
+
+                {/* Archived (project-like expandable folder) */}
+                {(() => {
+                  const expanded = Boolean(expandedProjects["__archived__"]);
+                  return (
+                    <div className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedProjects((prev) => ({
+                            ...prev,
+                            __archived__: !expanded,
+                          }))
+                        }
+                        className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-[13px] text-ink-muted transition hover:bg-hover/70 hover:text-ink-strong"
+                      >
+                        {expanded ? (
+                          <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
+                        )}
+                        <Archive className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                        <span className="flex-1 truncate">Archived</span>
+                        {archivedConvs.length > 0 && (
+                          <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-subtle">
+                            {archivedConvs.length}
+                          </span>
+                        )}
+                      </button>
+                      {expanded && (
+                        <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
+                          {archivedConvs.length === 0 ? (
+                            <p className="px-2 py-1 text-[11px] text-ink-subtle">
+                              No archived chats
+                            </p>
+                          ) : (
+                            archivedConvs.map((c) => (
+                              <div
+                                key={c.id}
+                                className="group/arch flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12.5px] text-ink transition hover:bg-hover/70"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    restoreConv(c.id);
+                                    setActiveConvId(c.id);
+                                    setView("chat");
+                                  }}
+                                  className="min-w-0 flex-1 truncate text-left"
+                                >
+                                  {c.title}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => restoreConv(c.id)}
+                                  title="Restore"
+                                  className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/arch:inline-flex"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => softDeleteConv(c.id)}
+                                  title="Move to Deleted"
+                                  className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-red-500 group-hover/arch:inline-flex"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Deleted (project-like expandable folder) */}
+                {(() => {
+                  const expanded = Boolean(expandedProjects["__deleted__"]);
+                  const totalDeleted = deletedProjects.length + deletedConvs.length;
+                  return (
+                    <div className="space-y-0.5">
+                      <div className="group/delroot flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-[13px] text-ink-muted transition hover:bg-hover/70 hover:text-ink-strong">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedProjects((prev) => ({
+                              ...prev,
+                              __deleted__: !expanded,
+                            }))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                        >
+                          {expanded ? (
+                            <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" />
+                          )}
+                          <Trash2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                          <span className="flex-1 truncate">Deleted</span>
+                          {totalDeleted > 0 && (
+                            <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[10px] text-ink-subtle">
+                              {totalDeleted}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                      {expanded && (
+                        <div className="ml-4 space-y-0.5 border-l border-line/60 pl-2">
+                          {totalDeleted === 0 ? (
+                            <p className="px-2 py-1 text-[11px] text-ink-subtle">
+                              Trash is empty
+                            </p>
+                          ) : (
+                            <>
+                              {deletedProjects.map((p) => (
+                                <div
+                                  key={p.id}
+                                  className="group/delp flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-ink transition hover:bg-hover/70"
+                                >
+                                  <Folder className="h-3 w-3 shrink-0 text-ink-subtle" />
+                                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => restoreProject(p.id)}
+                                    title="Restore project"
+                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/delp:inline-flex"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteProjectForever(p.id)}
+                                    title="Delete forever"
+                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-red-500 group-hover/delp:inline-flex"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ))}
+                              {deletedConvs.map((c) => (
+                                <div
+                                  key={c.id}
+                                  className="group/delc flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-ink transition hover:bg-hover/70"
+                                >
+                                  <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => restoreConv(c.id)}
+                                    title="Restore chat"
+                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-ink-strong group-hover/delc:inline-flex"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteConvForever(c.id)}
+                                    title="Delete forever"
+                                    className="hidden shrink-0 rounded p-0.5 text-ink-subtle hover:bg-card hover:text-red-500 group-hover/delc:inline-flex"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setDeletedModalOpen(true)}
+                                className="w-full rounded-lg px-2 py-1 text-left text-[10px] font-medium text-red-500 hover:bg-hover"
+                              >
+                                Manage / Empty Trash…
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               )}
             </section>
           </div>
 
-          {/* Bottom Archived / Deleted / Settings */}
-          <div className="mt-2 space-y-0.5 border-t border-line/70 pt-2">
-            <button
-              type="button"
-              onClick={() => setArchiveModalOpen(true)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
-            >
-              <span className="flex items-center gap-2">
-                <Archive className="h-3.5 w-3.5 text-ink-muted" />
-                <span>Archived</span>
-              </span>
-              {archivedConvs.length > 0 && (
-                <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-ink-muted border border-line">
-                  {archivedConvs.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeletedModalOpen(true)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] text-ink transition hover:bg-hover/70 hover:text-ink-strong"
-            >
-              <span className="flex items-center gap-2">
-                <Trash2 className="h-3.5 w-3.5 text-ink-muted" />
-                <span>Deleted</span>
-              </span>
-              {deletedProjects.length + deletedConvs.length > 0 && (
-                <span className="rounded-full bg-card px-1.5 py-0.5 text-[10px] text-ink-muted border border-line">
-                  {deletedProjects.length + deletedConvs.length}
-                </span>
-              )}
-            </button>
+          {/* Bottom Settings */}
+          <div className="mt-2 border-t border-line/70 pt-2">
             <button
               type="button"
               onClick={() => openSettings("general")}
