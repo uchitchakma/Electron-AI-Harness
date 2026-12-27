@@ -216,6 +216,7 @@ type ProviderDef = (typeof PROVIDER_DEFS)[number];
 
 const STORAGE_PROVIDER_KEYS = "eai_harness_provider_keys_v1";
 const STORAGE_CONNECTED_PROVIDERS = "eai_harness_connected_providers_v1";
+const STORAGE_PROVIDER_LOAD_MODES = "eai_harness_provider_load_modes_v1";
 
 interface SettingsModalProps {
   open: boolean;
@@ -480,6 +481,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return [];
     }
   });
+  const [providerLoadModes, setProviderLoadModes] = useState<
+    Record<string, "free" | "top" | "all">
+  >(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_PROVIDER_LOAD_MODES);
+      return raw ? (JSON.parse(raw) as Record<string, "free" | "top" | "all">) : {};
+    } catch {
+      return {};
+    }
+  });
+  const persistProviderLoadMode = (providerId: string, mode: "free" | "top" | "all") => {
+    setProviderLoadModes((prev) => {
+      const next = { ...prev, [providerId]: mode };
+      try {
+        localStorage.setItem(STORAGE_PROVIDER_LOAD_MODES, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [providerModalOpen, setProviderModalOpen] = useState(false);
   const [modalProviderId, setModalProviderId] = useState<string | null>(null);
   const [draftKey, setDraftKey] = useState("");
@@ -634,6 +656,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ? providerKeys[`${prov.id}__url`].trim().replace(/\/+$/, "")
         : prov.baseUrl;
     setLoadingProvider(prov.id);
+    persistProviderLoadMode(prov.id, loadMode);
     setProviderStatus((prev) => ({ ...prev, [prov.id]: "Fetching…" }));
     try {
       const headers: Record<string, string> = {};
@@ -1326,17 +1349,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 <select
                                   aria-label={`Load models for ${prov.name}`}
                                   disabled={loadingProvider === prov.id}
-                                  value=""
+                                  value={loadingProvider === prov.id ? "__loading__" : providerLoadModes[prov.id] ?? "free"}
                                   onChange={(e) => {
-                                    const mode = e.target.value as "free" | "top" | "all" | "";
-                                    if (!mode) return;
+                                    const mode = e.target.value as "free" | "top" | "all" | "__loading__";
+                                    if (!mode || mode === "__loading__") return;
                                     void handleLoadProviderModels(prov, mode);
                                   }}
                                   className="h-[26px] cursor-pointer appearance-none rounded-lg border border-transparent bg-accent pl-2.5 pr-6 text-[11px] font-medium text-accent-fg transition hover:opacity-90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                                 >
-                                  <option value="" disabled className="bg-card text-ink-strong">
-                                    {loadingProvider === prov.id ? "Loading…" : "Load models"}
-                                  </option>
+                                  {loadingProvider === prov.id && (
+                                    <option value="__loading__" disabled className="bg-card text-ink-strong">
+                                      Loading…
+                                    </option>
+                                  )}
                                   <option value="free" className="bg-card text-ink-strong">
                                     Load Free
                                   </option>
