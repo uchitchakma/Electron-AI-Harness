@@ -3667,12 +3667,8 @@ export default function App() {
         projectPath={workspacePath || "public"}
         projectLabel={projects.find((p) => p.path === workspacePath)?.name ?? projectLabel}
         onClose={() => setVaultOpen(false)}
-        onInsertReference={(cred) => {
-          setInput((prev) =>
-            `${prev ? `${prev} ` : ""}[Use saved credential: "${cred.label}" (${cred.kind}${
-              cred.username ? `, user: ${cred.username}` : ""
-            }${cred.host ? `, host: ${cred.host}` : ""})]`
-          );
+        onInsertReference={(refText) => {
+          setInput((prev) => `${prev ? `${prev} ` : ""}${refText} `);
           setView("chat");
           inputRef.current?.focus();
         }}
