@@ -132,7 +132,12 @@ export default function App() {
   const [models, setModels] = useState<ModelProfile[]>(() => {
     const saved = loadJson<ModelProfile[]>(STORAGE_MODELS, []);
     const hasBundled = saved.some((m) => m.id === BUNDLED_MODEL.id);
-    return hasBundled ? saved : [BUNDLED_MODEL, ...saved];
+    if (!hasBundled) return [BUNDLED_MODEL, ...saved];
+    return saved.map((m) =>
+      m.id === BUNDLED_MODEL.id
+        ? { ...BUNDLED_MODEL, enabled: m.enabled }
+        : m
+    );
   });
   const [activeModelId, setActiveModelId] = useState<string>(BUNDLED_MODEL.id);
   const [conversations, setConversations] = useState<Conversation[]>(() =>
@@ -1320,10 +1325,14 @@ export default function App() {
                       }}
                       className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-ink-strong transition hover:bg-hover"
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-accent" />
+                      {activeModel.bundled ? (
+                        <ElectronLogo className="h-4 w-4 shrink-0" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5 text-accent" />
+                      )}
                       <span>{activeModel.name}</span>
                       {activeModel.bundled && (
-                        <span className="font-normal text-ink-muted">300M</span>
+                        <span className="font-normal text-ink-muted">3.23B · SFT v8</span>
                       )}
                       <ChevronDown className="h-3 w-3 text-ink-subtle" />
                     </button>
@@ -1353,7 +1362,9 @@ export default function App() {
                                       : "text-ink hover:bg-hover"
                                   }`}
                                 >
-                                  {m.kind === "local_gguf" ? (
+                                  {m.bundled ? (
+                                    <ElectronLogo className="h-4 w-4 shrink-0" />
+                                  ) : m.kind === "local_gguf" ? (
                                     <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
                                   ) : (
                                     <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />

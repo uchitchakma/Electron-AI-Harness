@@ -1182,7 +1182,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   }}
                                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
                                 >
-                                  {m.kind === "local_gguf" ? (
+                                  {m.bundled ? (
+                                    <ElectronLogo className="h-5 w-5 shrink-0" />
+                                  ) : m.kind === "local_gguf" ? (
                                     <Cpu className="h-4 w-4 shrink-0 text-accent" />
                                   ) : (
                                     <Globe className="h-4 w-4 shrink-0 text-ink-muted" />
