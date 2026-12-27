@@ -215,10 +215,21 @@ export const RightPanel: React.FC<{
   const lastLiveTsRef = useRef<number>(0);
   const liveContainerRef = useRef<HTMLDivElement>(null);
   const liveImgRef = useRef<HTMLImageElement>(null);
+  const nativeSlotRef = useRef<HTMLDivElement>(null);
   const lastViewportRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const resizeTimerRef = useRef<number | null>(null);
   const wheelTimerRef = useRef<number | null>(null);
   const wheelDeltaRef = useRef<number>(0);
+
+  const tauriInvoke = async <T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T | null> => {
+    try {
+      const api = (window as unknown as { __TAURI__?: { core?: { invoke?: <R>(c: string, a?: Record<string, unknown>) => Promise<R> } } }).__TAURI__?.core?.invoke;
+      if (!api) return null;
+      return await api<T>(cmd, args);
+    } catch {
+      return null;
+    }
+  };
 
   // Terminal sidebar (Terminals + real Background Tasks) & command history
   const [termSidebarOpen, setTermSidebarOpen] = useState(false);
@@ -447,9 +458,50 @@ export const RightPanel: React.FC<{
     }
   };
 
-  // Match Playwright viewport to the actual Right Panel container size
+  // Sync native OS WebView (WKWebView / WebView2 / WebKitGTK) inside Tauri desktop app
+  const activeTabNow = tabs.find((t) => t.id === activeTabId);
+  const isNativeBrowserShowing = Boolean(isTauriRuntime() && open && activeTabNow?.kind === "browser");
+  const nativeUrl = activeTabNow?.committedUrl || activeTabNow?.url || DEFAULT_BROWSER_URL;
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (!isNativeBrowserShowing) {
+      void tauriInvoke("browser_set_visible", { visible: false });
+      return;
+    }
+    const el = nativeSlotRef.current;
+    if (!el) return;
+    const syncNative = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 50 || r.height < 50) return;
+      void tauriInvoke("browser_set_bounds", {
+        x: Math.round(r.left),
+        y: Math.round(r.top),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      });
+    };
+    const r = el.getBoundingClientRect();
+    void tauriInvoke("browser_open", {
+      url: /^https?:\/\//i.test(nativeUrl) ? nativeUrl : `https://${nativeUrl}`,
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      width: Math.max(100, Math.round(r.width)),
+      height: Math.max(100, Math.round(r.height)),
+    });
+    const ro = new ResizeObserver(syncNative);
+    ro.observe(el);
+    window.addEventListener("resize", syncNative);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncNative);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNativeBrowserShowing, nativeUrl, width]);
+
+  // Match Playwright viewport to the actual Right Panel container size (browser dev preview only)
   const activeTabForResize = tabs.find((t) => t.id === activeTabId);
-  const isLiveBrowserActive = Boolean(activeTabForResize?.kind === "browser" && activeTabForResize?.liveMode);
+  const isLiveBrowserActive = Boolean(!isTauriRuntime() && activeTabForResize?.kind === "browser" && activeTabForResize?.liveMode);
   useEffect(() => {
     if (!isLiveBrowserActive || !liveContainerRef.current) return;
     const el = liveContainerRef.current;
@@ -554,7 +606,7 @@ export const RightPanel: React.FC<{
     if (kind === "review") void loadReview();
     if (kind === "file") void loadDirectory(".");
     if (kind === "terminal") void loadBgTasks();
-    if (kind === "browser") void navigateLiveBrowser(initialUrl);
+    if (kind === "browser" && !isTauriRuntime()) void navigateLiveBrowser(initialUrl);
   };
 
   const closeTab = (id: string, e: React.MouseEvent) => {
@@ -1475,8 +1527,12 @@ export const RightPanel: React.FC<{
                 >
                   <button
                     type="button"
-                    onClick={() => void runLiveBrowserAction("back")}
-                    disabled={!activeTab.liveMode || liveBusy}
+                    onClick={() =>
+                      isTauriRuntime()
+                        ? void tauriInvoke("browser_eval", { script: "history.back()" })
+                        : void runLiveBrowserAction("back")
+                    }
+                    disabled={!isTauriRuntime() && (!activeTab.liveMode || liveBusy)}
                     className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
                     title="Back"
                   >
@@ -1484,8 +1540,12 @@ export const RightPanel: React.FC<{
                   </button>
                   <button
                     type="button"
-                    onClick={() => void runLiveBrowserAction("forward")}
-                    disabled={!activeTab.liveMode || liveBusy}
+                    onClick={() =>
+                      isTauriRuntime()
+                        ? void tauriInvoke("browser_eval", { script: "history.forward()" })
+                        : void runLiveBrowserAction("forward")
+                    }
+                    disabled={!isTauriRuntime() && (!activeTab.liveMode || liveBusy)}
                     className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
                     title="Forward"
                   >
@@ -1494,9 +1554,11 @@ export const RightPanel: React.FC<{
                   <button
                     type="button"
                     onClick={() =>
-                      activeTab.liveMode
-                        ? void runLiveBrowserAction("reload")
-                        : updateTab(activeTab.id, { committedUrl: activeTab.url || DEFAULT_BROWSER_URL })
+                      isTauriRuntime()
+                        ? void tauriInvoke("browser_eval", { script: "location.reload()" })
+                        : activeTab.liveMode
+                          ? void runLiveBrowserAction("reload")
+                          : updateTab(activeTab.id, { committedUrl: activeTab.url || DEFAULT_BROWSER_URL })
                     }
                     disabled={liveBusy}
                     className="rounded-md p-1 text-ink-muted hover:bg-hover hover:text-ink-strong disabled:opacity-40"
@@ -1552,7 +1614,13 @@ export const RightPanel: React.FC<{
                   )}
                 </form>
 
-                {activeTab.liveMode ? (
+                {isTauriRuntime() ? (
+                  <div ref={nativeSlotRef} className="relative flex-1 bg-canvas">
+                    <div className="flex h-full items-center justify-center text-[11px] text-ink-subtle">
+                      Native OS WebView active
+                    </div>
+                  </div>
+                ) : activeTab.liveMode ? (
                   <div
                     ref={liveContainerRef}
                     tabIndex={0}

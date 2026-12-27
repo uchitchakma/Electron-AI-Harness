@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use harness_core::{build_provider, AgentEvent, AgentRunner, Message, ModelProfile, ProviderKind, ToolExecutor};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
+
+const AGENT_BROWSER_LABEL: &str = "electron-browser";
 
 fn resolve_bundled_model_path(app: &AppHandle, raw: &str) -> String {
     let p = std::path::Path::new(raw);
@@ -58,9 +60,100 @@ async fn run_agent_turn(
     Ok(history)
 }
 
+/// Open or navigate the real native child WebView (WKWebView / WebView2 / WebKitGTK).
+#[tauri::command]
+fn browser_open(
+    app: AppHandle,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<String, String> {
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|e| format!("Invalid URL '{url}': {e}"))?;
+
+    if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
+        let _ = wv.navigate(parsed.clone());
+        let _ = wv.set_position(LogicalPosition::new(x, y));
+        let _ = wv.set_size(LogicalSize::new(width.max(100.0), height.max(100.0)));
+        let _ = wv.show();
+        return Ok(parsed.to_string());
+    }
+
+    let window = app
+        .get_window("main")
+        .ok_or_else(|| "Main window not found".to_string())?;
+
+    let wv_builder = WebviewBuilder::new(AGENT_BROWSER_LABEL, WebviewUrl::External(parsed.clone()));
+    window
+        .add_child(
+            wv_builder,
+            LogicalPosition::new(x, y),
+            LogicalSize::new(width.max(100.0), height.max(100.0)),
+        )
+        .map_err(|e| format!("Failed to create native browser webview: {e}"))?;
+
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+fn browser_set_bounds(
+    app: AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
+        wv.set_position(LogicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        wv.set_size(LogicalSize::new(width.max(100.0), height.max(100.0)))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn browser_set_visible(app: AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
+        if visible {
+            wv.show().map_err(|e| e.to_string())?;
+        } else {
+            wv.hide().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn browser_eval(app: AppHandle, script: String) -> Result<(), String> {
+    let wv = app
+        .get_webview(AGENT_BROWSER_LABEL)
+        .ok_or_else(|| "Native browser is not open yet.".to_string())?;
+    wv.eval(&script).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn browser_get_url(app: AppHandle) -> Result<Option<String>, String> {
+    if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
+        return Ok(wv.url().ok().map(|u| u.to_string()));
+    }
+    Ok(None)
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![default_models, run_agent_turn])
+        .invoke_handler(tauri::generate_handler![
+            default_models,
+            run_agent_turn,
+            browser_open,
+            browser_set_bounds,
+            browser_set_visible,
+            browser_eval,
+            browser_get_url
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Electron AI Harness");
 }
