@@ -515,11 +515,9 @@ export const RightPanel: React.FC<{
       if (!el) return;
       const r = el.getBoundingClientRect();
       const tbRect = browserToolbarRef.current?.getBoundingClientRect();
-      // Hard floor: NEVER allow the native WKWebView to overlap the URL bar above it.
-      // On macOS, Tauri's add_child y-origin includes the window titlebar height (outerHeight - innerHeight).
-      const titlebarOffset = Math.max(0, window.outerHeight - window.innerHeight);
+      // Pass pure DOM coordinates — Rust adds the exact native macOS titlebar offset!
       const minTop = tbRect ? Math.ceil(tbRect.bottom) : Math.ceil(r.top);
-      const top = Math.max(minTop, Math.round(r.top)) + titlebarOffset;
+      const top = Math.max(minTop, Math.round(r.top));
       const left = Math.max(0, Math.round(r.left));
       const w = Math.max(100, Math.round(Math.min(r.width, window.innerWidth - left)));
       const h = Math.max(100, Math.round(r.height));
@@ -534,8 +532,7 @@ export const RightPanel: React.FC<{
     };
     const r = el.getBoundingClientRect();
     const tbRect = browserToolbarRef.current?.getBoundingClientRect();
-    const titlebarOffset = Math.max(0, window.outerHeight - window.innerHeight);
-    const initTop = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.max(0, Math.round(r.top))) + titlebarOffset;
+    const initTop = Math.max(tbRect ? Math.ceil(tbRect.bottom) : 0, Math.max(0, Math.round(r.top)));
     const initLeft = Math.max(0, Math.round(r.left));
     setNativeError("");
     void tauriInvoke("browser_open", {

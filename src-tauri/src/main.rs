@@ -60,6 +60,26 @@ async fn run_agent_turn(
     Ok(history)
 }
 
+fn mac_titlebar_offset(app: &AppHandle) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(win) = app.get_window("main") {
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let outer_h = win.outer_size().map(|s| s.height as f64 / scale).unwrap_or(0.0);
+            let inner_h = win.inner_size().map(|s| s.height as f64 / scale).unwrap_or(0.0);
+            let diff = (outer_h - inner_h).max(0.0);
+            if diff >= 16.0 {
+                return diff;
+            }
+            // Standard macOS titlebar height when non-fullscreen
+            if !win.is_fullscreen().unwrap_or(false) {
+                return 28.0;
+            }
+        }
+    }
+    0.0
+}
+
 /// Open or navigate the real native child WebView (WKWebView / WebView2 / WebKitGTK).
 #[tauri::command]
 fn browser_open(
@@ -73,10 +93,11 @@ fn browser_open(
     let parsed: tauri::Url = url
         .parse()
         .map_err(|e| format!("Invalid URL '{url}': {e}"))?;
+    let adj_y = y + mac_titlebar_offset(&app);
 
     if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
         let _ = wv.navigate(parsed.clone());
-        let _ = wv.set_position(LogicalPosition::new(x, y));
+        let _ = wv.set_position(LogicalPosition::new(x, adj_y));
         let _ = wv.set_size(LogicalSize::new(width.max(100.0), height.max(100.0)));
         let _ = wv.show();
         return Ok(parsed.to_string());
@@ -91,7 +112,7 @@ fn browser_open(
     let wv = window
         .add_child(
             wv_builder,
-            LogicalPosition::new(x, y),
+            LogicalPosition::new(x, adj_y),
             LogicalSize::new(width.max(100.0), height.max(100.0)),
         )
         .map_err(|e| format!("Failed to create native browser webview: {e}"))?;
@@ -118,7 +139,8 @@ fn browser_set_bounds(
     height: f64,
 ) -> Result<(), String> {
     if let Some(wv) = app.get_webview(AGENT_BROWSER_LABEL) {
-        wv.set_position(LogicalPosition::new(x, y))
+        let adj_y = y + mac_titlebar_offset(&app);
+        wv.set_position(LogicalPosition::new(x, adj_y))
             .map_err(|e| e.to_string())?;
         wv.set_size(LogicalSize::new(width.max(100.0), height.max(100.0)))
             .map_err(|e| e.to_string())?;
