@@ -172,6 +172,10 @@ export default function App() {
   const [thinkingSec, setThinkingSec] = useState(0);
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
+  const [queuedMessages, setQueuedMessages] = useState<
+    Array<{ id: string; text: string; images?: string[] }>
+  >([]);
+  const userStoppedRef = useRef(false);
   const folderAttachInputRef = useRef<HTMLInputElement>(null);
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     loadJson<Conversation[]>(STORAGE_CONVS, [])
@@ -586,6 +590,13 @@ export default function App() {
   }, [input]);
 
   useEffect(() => {
+    if (busy || userStoppedRef.current || queuedMessages.length === 0) return;
+    const [next, ...rest] = queuedMessages;
+    setQueuedMessages(rest);
+    void handleSend(next.text, next.images);
+  }, [busy, queuedMessages]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeConv?.messages.length, busy]);
 
@@ -608,14 +619,30 @@ export default function App() {
     inputRef.current?.focus();
   };
 
-  const handleSend = async (preset?: string) => {
+  const handleSend = async (preset?: string, presetImages?: string[]) => {
     if (voice.listening) {
       voice.stop();
       inputBeforeVoiceRef.current = null;
     }
     const text = (preset ?? input).trim();
-    const images = preset ? [] : [...attachedImages];
-    if ((!text && images.length === 0) || busy) return;
+    const images = preset !== undefined ? (presetImages ?? []) : [...attachedImages];
+    if (!text && images.length === 0) return;
+
+    // Antigravity-style queueing: if a turn is already running, queue it cleanly
+    if (busy) {
+      userStoppedRef.current = false;
+      setQueuedMessages((prev) => [
+        ...prev,
+        { id: uid(), text, images: images.length > 0 ? images : undefined },
+      ]);
+      if (preset === undefined) {
+        setInput("");
+        setAttachedImages([]);
+      }
+      return;
+    }
+
+    userStoppedRef.current = false;
     setView("chat");
 
     const userMsg: Message = {
@@ -2072,6 +2099,45 @@ export default function App() {
                     ))}
                   </div>
                 )}
+                {queuedMessages.length > 0 && (
+                  <div className="mb-2 space-y-1 rounded-xl border border-line bg-sidebar/70 p-2">
+                    <div className="flex items-center justify-between px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+                      <span>Queued ({queuedMessages.length}) — will send after current turn</span>
+                      <button
+                        type="button"
+                        onClick={() => setQueuedMessages([])}
+                        className="font-medium normal-case text-ink-muted hover:text-ink-strong"
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    {queuedMessages.map((q, idx) => (
+                      <div
+                        key={q.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-line bg-card px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent">
+                            #{idx + 1}
+                          </span>
+                          <span className="truncate text-ink-strong">
+                            {q.text || "(screenshot attached)"}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQueuedMessages((prev) => prev.filter((x) => x.id !== q.id))
+                          }
+                          className="shrink-0 rounded p-0.5 text-ink-subtle hover:bg-hover hover:text-ink-strong"
+                          aria-label="Remove queued message"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {voice.listening && (
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -2637,25 +2703,30 @@ export default function App() {
                       )}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (busy) {
+                    {busy && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          userStoppedRef.current = true;
                           abortRef.current?.abort();
                           setBusy(false);
-                        } else {
-                          void handleSend();
-                        }
-                      }}
-                      disabled={!busy && !input.trim() && attachedImages.length === 0}
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
-                      aria-label={busy ? "Stop" : "Send"}
-                    >
-                      {busy ? (
+                        }}
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-line bg-card text-ink-strong shadow-sm transition hover:border-red-500/50 hover:text-red-500"
+                        title="Stop current response"
+                        aria-label="Stop"
+                      >
                         <Square className="h-3 w-3 fill-current" />
-                      ) : (
-                        <ArrowUp className="h-4 w-4" />
-                      )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleSend()}
+                      disabled={!input.trim() && attachedImages.length === 0}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm transition hover:opacity-90 disabled:opacity-45"
+                      title={busy ? "Queue message to send next" : "Send"}
+                      aria-label={busy ? "Queue message" : "Send"}
+                    >
+                      <ArrowUp className="h-4 w-4" />
                     </button>
                   </div>
                 </div>
