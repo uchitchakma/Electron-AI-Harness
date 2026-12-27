@@ -747,6 +747,111 @@ function localAgentPlugin(): Plugin {
           }
         });
       });
+
+      // Live MCP JSON-RPC 2.0 HTTP / Streamable HTTP proxy (no CORS issues)
+      server.middlewares.use("/api/mcp/call", (req: any, res: any) => {
+        res.setHeader("Content-Type", "application/json");
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+          return;
+        }
+        let raw = "";
+        req.on("data", (chunk: any) => {
+          raw += chunk;
+        });
+        req.on("end", async () => {
+          try {
+            const payload = JSON.parse(raw || "{}");
+            const url = String(payload.url || "").trim();
+            const token = payload.token ? String(payload.token).trim() : "";
+            const method = String(payload.method || "").trim();
+            const params = payload.params && typeof payload.params === "object" ? payload.params : {};
+            if (!/^https?:\/\//i.test(url)) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ ok: false, error: "Invalid MCP server URL" }));
+              return;
+            }
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+            };
+            if (token) headers.Authorization = `Bearer ${token}`;
+
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 30000);
+            const upstream = await fetch(url, {
+              method: "POST",
+              headers,
+              signal: controller.signal,
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: Date.now(),
+                method,
+                params,
+              }),
+            }).finally(() => clearTimeout(timer));
+
+            const ct = upstream.headers.get("content-type") || "";
+            const text = await upstream.text();
+
+            if (!upstream.ok) {
+              res.statusCode = upstream.status;
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: `HTTP ${upstream.status}: ${text.slice(0, 400) || upstream.statusText}`,
+                })
+              );
+              return;
+            }
+
+            let rpc: any = null;
+            if (ct.includes("text/event-stream")) {
+              const dataLines = text
+                .split("\n")
+                .map((l) => l.trim())
+                .filter((l) => l.startsWith("data:"))
+                .map((l) => l.slice(5).trim())
+                .filter(Boolean);
+              for (let i = dataLines.length - 1; i >= 0; i -= 1) {
+                try {
+                  const candidate = JSON.parse(dataLines[i]);
+                  if (candidate && ("result" in candidate || "error" in candidate)) {
+                    rpc = candidate;
+                    break;
+                  }
+                } catch {
+                  // skip non-json sse frames
+                }
+              }
+            } else {
+              rpc = text ? JSON.parse(text) : {};
+            }
+
+            if (rpc?.error) {
+              res.statusCode = 400;
+              res.end(
+                JSON.stringify({
+                  ok: false,
+                  error: rpc.error.message || JSON.stringify(rpc.error),
+                })
+              );
+              return;
+            }
+
+            res.end(JSON.stringify({ ok: true, result: rpc?.result ?? {} }));
+          } catch (err) {
+            res.statusCode = 500;
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            );
+          }
+        });
+      });
     },
   };
 }

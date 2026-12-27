@@ -1,6 +1,7 @@
 import type { AgentMode, Message, ModelProfile, ToolResult } from "./types";
 import { buildActiveSkillsPrompt } from "./skills";
 import { BUILTIN_TOOL_SPECS, executeRemoteTool } from "./agent/tools";
+import { executeMcpToolCall, getConnectedMcpToolSpecs } from "./agent/mcp";
 import { evaluatePermission } from "./agent/permissions";
 
 declare global {
@@ -138,7 +139,7 @@ export async function sendTurn(params: {
           stream: wantStream,
         };
         if (includeTools) {
-          body.tools = BUILTIN_TOOL_SPECS;
+          body.tools = [...BUILTIN_TOOL_SPECS, ...getConnectedMcpToolSpecs()];
           body.tool_choice = "auto";
         }
         res = await fetch(endpoint, {
@@ -329,6 +330,9 @@ export async function sendTurn(params: {
               summary: "failed",
             };
           }
+        } else if (name.startsWith("mcp__")) {
+          onToken?.(`Calling MCP tool \`${name}\`…`);
+          result = await executeMcpToolCall(callId, name, parsedArgs, signal);
         } else {
           onToken?.(`Running tool \`${name}\`…`);
           result = await executeRemoteTool({
