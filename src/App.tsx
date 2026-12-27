@@ -1126,8 +1126,8 @@ export default function App() {
                         <span className="flex-1 truncate">{org.name}</span>
                       </button>
 
-                      {/* Resting 24x7 indicator */}
-                      <div className={orgMenuOpen ? "hidden" : "flex shrink-0 items-center group-hover/org:hidden"}>
+                      {/* Resting 24x7 indicator (desktop resting only; hidden on mobile so 3-dot is always reachable) */}
+                      <div className={orgMenuOpen ? "hidden" : "hidden shrink-0 items-center lg:flex lg:group-hover/org:hidden"}>
                         {org.active === true ? (
                           <span
                             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-500"
@@ -1154,7 +1154,7 @@ export default function App() {
                         title="Organization options"
                         aria-label={`Options for ${org.name}`}
                         className={`shrink-0 rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-ink-strong ${
-                          orgMenuOpen ? "inline-flex" : "hidden group-hover/org:inline-flex"
+                          orgMenuOpen ? "inline-flex" : "inline-flex lg:hidden lg:group-hover/org:inline-flex"
                         }`}
                       >
                         <MoreVertical className="h-3.5 w-3.5" />
@@ -1458,7 +1458,7 @@ export default function App() {
                             title="Project options"
                             aria-label={`Project options for ${proj.name}`}
                             className={`rounded p-0.5 text-ink-subtle transition hover:bg-card hover:text-ink-strong ${
-                              projMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                              projMenuOpen ? "opacity-100" : "opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                             }`}
                           >
                             <MoreVertical className="h-3.5 w-3.5" />
@@ -1566,8 +1566,8 @@ export default function App() {
 
                                   {/* Resting timestamp / unread dot */}
                                   <div
-                                    className={`flex shrink-0 items-center gap-1 ${
-                                      menuOpen ? "hidden" : "group-hover/conv:hidden"
+                                    className={`shrink-0 items-center gap-1 ${
+                                      menuOpen ? "hidden" : "hidden lg:flex lg:group-hover/conv:hidden"
                                     }`}
                                   >
                                     {conv.unread && (
@@ -1578,10 +1578,10 @@ export default function App() {
                                     </span>
                                   </div>
 
-                                  {/* Hover Archive + 3-dot Menu */}
+                                  {/* Hover Archive + 3-dot Menu (always visible on mobile) */}
                                   <div
                                     className={`shrink-0 items-center gap-0.5 ${
-                                      menuOpen ? "flex" : "hidden group-hover/conv:flex"
+                                      menuOpen ? "flex" : "flex lg:hidden lg:group-hover/conv:flex"
                                     }`}
                                   >
                                     <button
