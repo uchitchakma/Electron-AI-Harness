@@ -15,7 +15,7 @@ impl<'a> AgentRunner<'a> {
         Self {
             provider,
             tools,
-            max_steps: 8,
+            max_steps: 100,
             depth: 0,
             max_depth: 1,
         }
