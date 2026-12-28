@@ -3548,7 +3548,7 @@ export default function App() {
                       <span className="truncate whitespace-nowrap">{activeModel.name}</span>
                       {activeModel.bundled && (
                         <span className="hidden truncate whitespace-nowrap font-normal text-ink-muted xl:inline">
-                          overtrain-v4 · SFT v9
+                          overtrain-v4 · SFT v12
                         </span>
                       )}
                       <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
