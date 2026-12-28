@@ -2530,16 +2530,33 @@ export default function App() {
             </div>
           </div>
         )}
-        {/* Top Bar (also acts as native macOS window drag region) */}
+        {/* Top Bar (native window drag region for macOS, Windows & Linux) */}
         <header
           data-tauri-drag-region
-          className={`flex h-11 shrink-0 items-center justify-between border-b border-line/60 bg-sidebar/50 pr-3 ${
+          onMouseDown={(e) => {
+            if (e.button !== 0 || e.detail === 2) return;
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("button, a, input, select, textarea, [role='button']")) return;
+            const w = (window as unknown as { __TAURI__?: { window?: { getCurrentWindow?: () => { startDragging?: () => Promise<void> } } } }).__TAURI__?.window?.getCurrentWindow?.();
+            if (w?.startDragging) {
+              void w.startDragging();
+            }
+          }}
+          onDoubleClick={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest("button, a, input, select, textarea, [role='button']")) return;
+            const w = (window as unknown as { __TAURI__?: { window?: { getCurrentWindow?: () => { toggleMaximize?: () => Promise<void> } } } }).__TAURI__?.window?.getCurrentWindow?.();
+            if (w?.toggleMaximize) {
+              void w.toggleMaximize();
+            }
+          }}
+          className={`flex h-11 shrink-0 select-none items-center justify-between border-b border-line/60 bg-sidebar/50 pr-3 ${
             typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && !sidebarOpen
               ? "pl-[78px]"
               : "pl-3"
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-1.5">
             <button
               type="button"
               onClick={() =>
@@ -2579,10 +2596,10 @@ export default function App() {
               <Search className="h-3.5 w-3.5" />
             </button>
 
-            <div className="ml-2 flex min-w-0 items-center gap-1.5 truncate text-[13px]">
-              <span className="text-ink-muted">{projectLabel}</span>
-              <span className="text-ink-subtle">/</span>
-              <span className="truncate font-medium text-ink-strong">
+            <div data-tauri-drag-region className="ml-2 flex min-w-0 items-center gap-1.5 truncate text-[13px]">
+              <span data-tauri-drag-region className="text-ink-muted">{projectLabel}</span>
+              <span data-tauri-drag-region className="text-ink-subtle">/</span>
+              <span data-tauri-drag-region className="truncate font-medium text-ink-strong">
                 {view === "plugins"
                   ? "Plugins"
                   : view === "library"
@@ -3531,7 +3548,7 @@ export default function App() {
                       <span className="truncate whitespace-nowrap">{activeModel.name}</span>
                       {activeModel.bundled && (
                         <span className="hidden truncate whitespace-nowrap font-normal text-ink-muted xl:inline">
-                          overtrain-v4 · SFT v10
+                          overtrain-v4 · SFT v11
                         </span>
                       )}
                       <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />
