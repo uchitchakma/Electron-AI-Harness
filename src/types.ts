@@ -87,7 +87,7 @@ export interface Conversation {
 }
 
 export type AgentMode = "turbo" | "agent" | "chat";
-export type MainView = "chat" | "automations" | "plugins" | "team";
+export type MainView = "chat" | "automations" | "plugins" | "library" | "team";
 export type ThemeMode = "system" | "light" | "dark";
 export type InterfaceLayout = "knowledge" | "engineering";
 

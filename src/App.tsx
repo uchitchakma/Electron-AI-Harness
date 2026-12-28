@@ -24,6 +24,7 @@ import {
   HardDrive,
   KeyRound,
   LayoutGrid,
+  Library,
   Mic,
   MicOff,
   MoreVertical,
@@ -65,6 +66,12 @@ import { relativeTime, sendTurn, uid } from "./bridge";
 import { MessageRow } from "./components/MessageRow";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { PluginsView } from "./components/PluginsView";
+import { LibraryView } from "./components/LibraryView";
+import {
+  listLibraryItems,
+  syncConversationsToLibrary,
+  type LibraryItem,
+} from "./libraryStore";
 import { AutomationsView, formatScheduleSummary, getDueSlotKey } from "./components/AutomationsView";
 import { RightPanel, type LiveBrowserState } from "./components/RightPanel";
 import { TeamView } from "./components/TeamView";
@@ -465,6 +472,18 @@ export default function App() {
     }>
   >([]);
   const [composerPreview, setComposerPreview] = useState<PreviewMediaItem | null>(null);
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+  const refreshLibrary = useCallback(() => {
+    void listLibraryItems().then(setLibraryItems);
+  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void syncConversationsToLibrary(conversations).then(() => {
+        void listLibraryItems().then(setLibraryItems);
+      });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [conversations]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [liveBrowser, setLiveBrowser] = useState<LiveBrowserState | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -1607,6 +1626,21 @@ export default function App() {
               <LayoutGrid className="h-4 w-4 text-ink-muted" />
               <span>Plugins</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView("library");
+                refreshLibrary();
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                view === "library"
+                  ? "bg-hover font-medium text-ink-strong"
+                  : "text-ink hover:bg-hover/70"
+              }`}
+            >
+              <Library className="h-4 w-4 text-ink-muted" />
+              <span>Library</span>
+            </button>
           </nav>
 
           {/* Scrollable Sections */}
@@ -2551,9 +2585,11 @@ export default function App() {
               <span className="truncate font-medium text-ink-strong">
                 {view === "plugins"
                   ? "Plugins"
-                  : view === "automations"
-                    ? "Automations"
-                    : activeConv?.title ?? "Electron AI Harness"}
+                  : view === "library"
+                    ? "Library"
+                    : view === "automations"
+                      ? "Automations"
+                      : activeConv?.title ?? "Electron AI Harness"}
               </span>
             </div>
           </div>
@@ -2617,6 +2653,35 @@ export default function App() {
                 prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
               )
             }
+          />
+        ) : view === "library" ? (
+          <LibraryView
+            items={libraryItems}
+            onRefresh={refreshLibrary}
+            onPreview={setComposerPreview}
+            onAttachToChat={(it) => {
+              if (it.kind === "image" && (it.dataUrl || it.url)) {
+                setAttachedImages((prev) => [...prev, (it.dataUrl || it.url)!]);
+              } else {
+                setAttachedFiles((prev) => [
+                  ...prev,
+                  {
+                    id: uid(),
+                    name: it.name,
+                    kind: it.kind === "image" ? "file" : it.kind,
+                    sizeLabel: it.sizeLabel,
+                    path: it.path,
+                    textContent: it.textContent,
+                    dataUrl: it.dataUrl || it.url,
+                  },
+                ]);
+              }
+              setView("chat");
+            }}
+            onOpenConversation={(convId) => {
+              setActiveConvId(convId);
+              setView("chat");
+            }}
           />
         ) : view === "team" ? (
           (() => {
@@ -3137,6 +3202,7 @@ export default function App() {
                     { id: "cmd-new", label: "/new", desc: "Start a new conversation", run: () => { setSlashMenuOpen(false); handleNewChat(); } },
                     { id: "cmd-search", label: "/search", desc: "Search all projects, chats & messages", run: () => { setSlashMenuOpen(false); setSearchOpen(true); } },
                     { id: "cmd-plugins", label: "/plugins", desc: "Open MCP Plugins marketplace", run: () => { setSlashMenuOpen(false); setView("plugins"); } },
+                    { id: "cmd-library", label: "/library", desc: "Open duplicate-safe file Library", run: () => { setSlashMenuOpen(false); setView("library"); refreshLibrary(); } },
                     { id: "cmd-browser", label: "/browser", desc: "Open live browser preview panel", run: () => { setSlashMenuOpen(false); setInspectorOpen(true); } },
                   ].filter((a) => !q || a.label.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
                   const matchingSkills = BUILTIN_SKILLS.filter(
