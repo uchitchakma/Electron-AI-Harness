@@ -36,6 +36,25 @@ export interface LibraryItem {
 const DB_NAME = "eai_harness_library_v1";
 const DB_VERSION = 1;
 const STORE_NAME = "items";
+const STORAGE_DELETED_IDS = "eai_harness_library_deleted_v1";
+
+function getDeletedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_DELETED_IDS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeletedIds(ids: Set<string>): void {
+  try {
+    localStorage.setItem(STORAGE_DELETED_IDS, JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignore
+  }
+}
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -167,9 +186,33 @@ export async function upsertLibraryItem(
     conversationId?: string;
     createdAt?: string;
     favorite?: boolean;
+    /** Set true for explicit user uploads so a previously deleted file can be re-added. */
+    ignoreDeletedTombstone?: boolean;
   }
 ): Promise<{ item: LibraryItem; isDuplicate: boolean }> {
   const id = computeLibraryFingerprint(draft);
+  const deleted = getDeletedIds();
+  if (deleted.has(id)) {
+    if (draft.ignoreDeletedTombstone) {
+      deleted.delete(id);
+      saveDeletedIds(deleted);
+    } else {
+      return {
+        item: {
+          id,
+          name: draft.name,
+          kind: draft.kind,
+          source: draft.source,
+          sizeLabel: draft.sizeLabel,
+          favorite: false,
+          conversationIds: [],
+          createdAt: draft.createdAt || new Date().toISOString(),
+          lastSeenAt: draft.createdAt || new Date().toISOString(),
+        },
+        isDuplicate: true,
+      };
+    }
+  }
   const now = draft.createdAt || new Date().toISOString();
   const fallbackItem: LibraryItem = {
     id,
@@ -265,6 +308,9 @@ export async function toggleLibraryFavorite(id: string): Promise<boolean> {
 }
 
 export async function deleteLibraryItem(id: string): Promise<void> {
+  const deleted = getDeletedIds();
+  deleted.add(id);
+  saveDeletedIds(deleted);
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {

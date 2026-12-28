@@ -167,6 +167,7 @@ export const LibraryView: React.FC<{
         mime: file.type || undefined,
         dataUrl,
         textContent,
+        ignoreDeletedTombstone: true,
       });
       if (isDuplicate) skipped++;
       else added++;
