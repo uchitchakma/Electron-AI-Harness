@@ -584,7 +584,9 @@ export async function sendTurn(params: {
         signal,
         body: JSON.stringify({
           prompt,
-          n_predict: 1024,
+          // 1536 (was 1024): allow 800-1500-token long-form answers, matching
+          // LOCAL_MAX_NEW_TOKENS in crates/harness-core/src/provider.rs.
+          n_predict: 1536,
           temperature: 0.2,
           top_k: 40,
           top_p: 0.9,

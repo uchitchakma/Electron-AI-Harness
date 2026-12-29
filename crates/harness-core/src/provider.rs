@@ -146,6 +146,19 @@ fn find_llama_bin() -> (String, bool) {
     ("llama-completion".to_string(), true)
 }
 
+/// Max new tokens for local GGUF generation. Raised from 512 so long-form
+/// answers (800-1500-token essays/explanations, SFT v13 target) can be emitted.
+/// Tool-call turns are unaffected: generation still stops on `<|end|>` /
+/// `<|user|>` reverse prompts (llama-completion) or EOS (llama-cli).
+const LOCAL_MAX_NEW_TOKENS: u32 = 1536;
+
+/// Generation cap respecting the context window: prompt + reply share `ctx`
+/// in llama.cpp, so always leave headroom for the prompt. At the model's
+/// full 2048 context this yields 1536; smaller configured contexts scale down.
+fn local_max_new_tokens(ctx: u32) -> u32 {
+    LOCAL_MAX_NEW_TOKENS.min(ctx.saturating_sub(256).max(128))
+}
+
 /// Local GGUF runtime adapter for the bundled Electron AI 300M model (or any user `.gguf`).
 ///
 /// When `base_url` is set, forwards requests to an embedded or local `llama-server` sidecar.
@@ -187,6 +200,8 @@ impl ModelProvider for LocalGgufProvider {
 
         let prompt = format_electron_prompt(messages);
         let ctx = self.profile.context_length.clamp(512, 2048);
+        let max_new = local_max_new_tokens(ctx).to_string();
+        let ctx = ctx.to_string();
         let (bin, is_completion) = find_llama_bin();
 
         let mut cmd = tokio::process::Command::new(&bin);
@@ -196,14 +211,14 @@ impl ModelProvider for LocalGgufProvider {
             "-p",
             &prompt,
             "-n",
-            "512",
+            &max_new,
             "--temp",
             "0.25",
             "--repeat-penalty",
             "1.0",
             "--no-display-prompt",
             "-c",
-            &ctx.to_string(),
+            &ctx,
         ]);
         if is_completion {
             cmd.args(["--no-conversation", "-r", "<|end|>", "-r", "<|user|>"]);
@@ -447,6 +462,15 @@ mod tests {
         assert_eq!(calls[1].arguments["path"], ".");
         assert!(clean.contains("Let me check."));
         assert!(clean.contains("<tool>not-json</tool>"));
+    }
+
+    #[test]
+    fn local_generation_cap_allows_long_form_within_context() {
+        // Full 2048 context: 1536 new tokens, enough for 800-1500-token essays.
+        assert_eq!(local_max_new_tokens(2048), 1536);
+        // Smaller contexts scale down, always leaving prompt headroom.
+        assert_eq!(local_max_new_tokens(1024), 768);
+        assert_eq!(local_max_new_tokens(512), 256);
     }
 
     #[test]
