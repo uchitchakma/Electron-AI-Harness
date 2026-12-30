@@ -454,6 +454,29 @@ export const BUNDLED_MODEL: ModelProfile = {
   context_length: 8192,
 };
 
+export const BUILTIN_LOCAL_MODELS: ModelProfile[] = [
+  {
+    id: "ollama-qwen2.5-0.5b",
+    name: "Qwen 2.5 (0.5B)",
+    subtitle: "Ollama Local · 494M · qwen2.5:0.5b (397 MB)",
+    kind: "open_ai_compat",
+    base_url: "http://127.0.0.1:11434/v1",
+    model_id: "qwen2.5:0.5b",
+    bundled: false,
+    context_length: 32768,
+  },
+  {
+    id: "ollama-smollm2-360m",
+    name: "SmolLM2 (360M)",
+    subtitle: "Ollama Local · 362M · smollm2:360m (725 MB)",
+    kind: "open_ai_compat",
+    base_url: "http://127.0.0.1:11434/v1",
+    model_id: "smollm2:360m",
+    bundled: false,
+    context_length: 8192,
+  },
+];
+
 export const MODEL_PRESETS: Array<Omit<ModelProfile, "id">> = [
   {
     name: "Ollama (Local)",

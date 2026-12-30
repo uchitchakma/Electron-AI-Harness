@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import {
   BUNDLED_MODEL,
+  BUILTIN_LOCAL_MODELS,
   DEFAULT_AUTOMATIONS,
   DEFAULT_ORGANIZATIONS,
   DEFAULT_SETTINGS,
@@ -171,13 +172,19 @@ export default function App() {
   }));
   const [models, setModels] = useState<ModelProfile[]>(() => {
     const saved = loadJson<ModelProfile[]>(STORAGE_MODELS, []);
-    const hasBundled = saved.some((m) => m.id === BUNDLED_MODEL.id);
-    if (!hasBundled) return [BUNDLED_MODEL, ...saved];
-    return saved.map((m) =>
-      m.id === BUNDLED_MODEL.id
-        ? { ...BUNDLED_MODEL, enabled: m.enabled }
-        : m
-    );
+    const merged = saved.some((m) => m.id === BUNDLED_MODEL.id)
+      ? saved.map((m) =>
+          m.id === BUNDLED_MODEL.id
+            ? { ...BUNDLED_MODEL, enabled: m.enabled }
+            : m
+        )
+      : [BUNDLED_MODEL, ...saved];
+    for (const lm of BUILTIN_LOCAL_MODELS) {
+      if (!merged.some((m) => m.id === lm.id)) {
+        merged.push(lm);
+      }
+    }
+    return merged;
   });
   const [activeModelId, setActiveModelId] = useState<string>(() => {
     try {
