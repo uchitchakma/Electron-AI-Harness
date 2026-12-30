@@ -5,10 +5,12 @@ import {
   ArrowUp,
   Building2,
   ChevronDown,
+  ChevronRight,
   Mic,
   Cpu,
   Globe,
   Plus,
+  Search,
   Shield,
   Square,
   Trash2,
@@ -31,6 +33,42 @@ import {
   type TeamMember,
   type TeamMessage,
 } from "../types";
+
+function getModelProviderLabel(m: ModelProfile): string {
+  if (m.bundled || m.kind === "local_gguf") return "Built-in";
+  const url = (m.base_url ?? "").toLowerCase();
+  if (url.includes("opencode.ai")) return "OpenCode Zen";
+  if (url.includes("api.groq.com")) return "Groq";
+  if (url.includes("openrouter.ai")) return "OpenRouter";
+  if (url.includes("generativelanguage.googleapis.com")) return "Google Gemini";
+  if (url.includes("api.openai.com")) return "OpenAI";
+  if (url.includes("11434")) return "Ollama";
+  const parts = m.subtitle.split("·").map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1) return parts[parts.length - 1];
+  try {
+    if (m.base_url) return new URL(m.base_url).hostname.replace(/^www\./, "");
+  } catch {
+    // ignore malformed URL
+  }
+  return "Other";
+}
+
+function groupModelsByProvider(models: ModelProfile[]): Array<{ provider: string; items: ModelProfile[] }> {
+  const map = new Map<string, ModelProfile[]>();
+  for (const m of models) {
+    const provider = getModelProviderLabel(m);
+    const list = map.get(provider);
+    if (list) list.push(m);
+    else map.set(provider, [m]);
+  }
+  const groups = Array.from(map.entries()).map(([provider, items]) => ({ provider, items }));
+  groups.sort((a, b) => {
+    if (a.provider === "Built-in") return -1;
+    if (b.provider === "Built-in") return 1;
+    return 0;
+  });
+  return groups;
+}
 
 interface TeamViewProps {
   organization: Organization;
@@ -88,6 +126,26 @@ export const TeamView: React.FC<TeamViewProps> = ({
   );
   const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
+  const [collapsedProviders, setCollapsedProviders] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem("eai_harness_collapsed_providers_v1");
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const toggleProviderCollapsed = (provider: string) => {
+    setCollapsedProviders((prev) => {
+      const next = { ...prev, [provider]: !prev[provider] };
+      try {
+        localStorage.setItem("eai_harness_collapsed_providers_v1", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [confirm24x7Open, setConfirm24x7Open] = useState(false);
   const [cyclesRun, setCyclesRun] = useState(0);
   const [lastCycleAt, setLastCycleAt] = useState<string | null>(null);
@@ -1013,20 +1071,61 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   <ChevronDown className="h-3 w-3 text-ink-subtle" />
                 </button>
 
-                {modelMenuOpen && (
+                {modelMenuOpen && (() => {
+                  const q = modelSearch.trim().toLowerCase();
+                  const filteredModels = enabledModels.filter((m) => {
+                    if (!q) return true;
+                    return (
+                      m.name.toLowerCase().includes(q) ||
+                      m.subtitle.toLowerCase().includes(q) ||
+                      (m.model_id ?? "").toLowerCase().includes(q) ||
+                      (m.base_url ?? "").toLowerCase().includes(q)
+                    );
+                  });
+                  const groups = groupModelsByProvider(filteredModels);
+                  return (
                   <>
                     <div
                       className="fixed inset-0 z-20"
-                      onClick={() => setModelMenuOpen(false)}
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        setModelSearch("");
+                      }}
                     />
-                    <div className="absolute bottom-9 left-0 z-30 w-64 rounded-xl border border-line bg-card p-1.5 shadow-xl">
+                    <div className="absolute bottom-9 left-0 z-30 flex max-h-96 w-72 flex-col rounded-xl border border-line bg-card p-1.5 shadow-xl">
                       <div className="px-2.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
                         {selectedEntry
                           ? `Model for ${selectedEntry.member.name}`
                           : "Default Organization Model"}
                       </div>
-                      <div className="max-h-64 space-y-0.5 overflow-y-auto pr-0.5">
-                        {selectedEntry && (
+                      <div className="relative mb-1.5 px-0.5 pt-0.5">
+                        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-ink-subtle" />
+                        <input
+                          autoFocus
+                          value={modelSearch}
+                          onChange={(e) => setModelSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setModelMenuOpen(false);
+                              setModelSearch("");
+                            }
+                          }}
+                          placeholder="Search models…"
+                          className="w-full rounded-lg border border-line bg-canvas py-1.5 pl-8 pr-7 text-xs text-ink-strong placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+                        />
+                        {modelSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setModelSearch("")}
+                            className="absolute right-2 top-2 rounded p-0.5 text-ink-subtle hover:text-ink-strong"
+                            aria-label="Clear model search"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-64 overflow-y-auto pr-0.5">
+                        {selectedEntry && !q && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1036,8 +1135,9 @@ export const TeamView: React.FC<TeamViewProps> = ({
                                 undefined
                               );
                               setModelMenuOpen(false);
+                              setModelSearch("");
                             }}
-                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                            className={`mb-1 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
                               !selectedEntry.member.modelId
                                 ? "bg-accent-soft font-medium text-ink-strong"
                                 : "text-ink hover:bg-hover"
@@ -1046,48 +1146,81 @@ export const TeamView: React.FC<TeamViewProps> = ({
                             <span>Use default ({activeModel.name})</span>
                           </button>
                         )}
-                        {enabledModels.map((m) => {
-                          const isSelected = selectedEntry
-                            ? selectedEntry.member.modelId === m.id
-                            : activeModel.id === m.id;
+                        {groups.length === 0 ? (
+                          <p className="px-2.5 py-4 text-center text-xs text-ink-subtle">
+                            No models match "{modelSearch}".
+                          </p>
+                        ) : groups.map((group, gi) => {
+                          const isCollapsed = !q && !!collapsedProviders[group.provider];
                           return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => {
-                                if (selectedEntry) {
-                                  handleUpdateAgentModel(
-                                    selectedEntry.team.id,
-                                    selectedEntry.member.id,
-                                    m.id
-                                  );
-                                } else {
-                                  onSelectModel(m.id);
-                                }
-                                setModelMenuOpen(false);
-                              }}
-                              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${
-                                isSelected
-                                  ? "bg-accent-soft text-ink-strong"
-                                  : "text-ink hover:bg-hover"
-                              }`}
+                            <div
+                              key={group.provider}
+                              className={gi > 0 ? "mt-1.5 border-t border-line/60 pt-1.5" : ""}
                             >
-                              {m.bundled ? (
-                                <ElectronLogo className="h-4 w-4 shrink-0" />
-                              ) : m.kind === "local_gguf" ? (
-                                <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
-                              ) : (
-                                <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                              )}
-                              <div className="min-w-0">
-                                <div className="truncate text-xs font-medium text-ink-strong">
-                                  {m.name}
-                                </div>
-                                <div className="truncate text-[10px] text-ink-muted">
-                                  {m.subtitle}
-                                </div>
-                              </div>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleProviderCollapsed(group.provider)}
+                                className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[10px] font-semibold uppercase tracking-wider text-ink-subtle transition hover:bg-hover hover:text-ink-strong"
+                                aria-expanded={!isCollapsed}
+                              >
+                                <span className="flex min-w-0 items-center gap-1">
+                                  {isCollapsed ? (
+                                    <ChevronRight className="h-3 w-3 shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="h-3 w-3 shrink-0" />
+                                  )}
+                                  <span className="truncate">{group.provider}</span>
+                                </span>
+                                <span className="shrink-0 rounded bg-canvas px-1.5 py-0.5 text-[9px] font-medium tabular-nums text-ink-muted">
+                                  {group.items.length}
+                                </span>
+                              </button>
+                              {!isCollapsed && group.items.map((m) => {
+                                const isSelected = selectedEntry
+                                  ? selectedEntry.member.modelId === m.id
+                                  : activeModel.id === m.id;
+                                return (
+                                  <button
+                                    key={m.id}
+                                    type="button"
+                                    onClick={() => {
+                                      if (selectedEntry) {
+                                        handleUpdateAgentModel(
+                                          selectedEntry.team.id,
+                                          selectedEntry.member.id,
+                                          m.id
+                                        );
+                                      } else {
+                                        onSelectModel(m.id);
+                                      }
+                                      setModelMenuOpen(false);
+                                      setModelSearch("");
+                                    }}
+                                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${
+                                      isSelected
+                                        ? "bg-accent-soft text-ink-strong"
+                                        : "text-ink hover:bg-hover"
+                                    }`}
+                                  >
+                                    {m.bundled ? (
+                                      <ElectronLogo className="h-4 w-4 shrink-0" />
+                                    ) : m.kind === "local_gguf" ? (
+                                      <Cpu className="h-3.5 w-3.5 shrink-0 text-accent" />
+                                    ) : (
+                                      <Globe className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="truncate text-xs font-medium text-ink-strong">
+                                        {m.name}
+                                      </div>
+                                      <div className="truncate text-[10px] text-ink-muted">
+                                        {m.subtitle}
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           );
                         })}
                       </div>
@@ -1096,6 +1229,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                         type="button"
                         onClick={() => {
                           setModelMenuOpen(false);
+                          setModelSearch("");
                           onOpenModels();
                         }}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-hover"
@@ -1105,7 +1239,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       </button>
                     </div>
                   </>
-                )}
+                  );
+                })()}
               </div>
 
               <div className="flex items-center gap-1.5">
