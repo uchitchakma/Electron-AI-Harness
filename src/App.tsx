@@ -171,7 +171,17 @@ export default function App() {
     ...loadJson<Partial<AppSettings>>(STORAGE_SETTINGS, {}),
   }));
   const [models, setModels] = useState<ModelProfile[]>(() => {
-    const saved = loadJson<ModelProfile[]>(STORAGE_MODELS, []);
+    const saved = loadJson<ModelProfile[]>(STORAGE_MODELS, []).filter((m) => {
+      if (m.id === BUNDLED_MODEL.id) return true;
+      const isOldElectronGguf =
+        m.kind === "local_gguf" &&
+        (m.bundled === true ||
+          /electron[-_\s]?300m|electron[-_\s]?ai[-_\s]?v\d+/i.test(
+            `${m.id} ${m.name} ${m.model_path || ""}`
+          ) ||
+          /\bsft\s*v([1-9]|1\d|20)\b/i.test(`${m.name} ${m.subtitle || ""}`));
+      return !isOldElectronGguf;
+    });
     const merged = saved.some((m) => m.id === BUNDLED_MODEL.id)
       ? saved.map((m) =>
           m.id === BUNDLED_MODEL.id
@@ -3555,7 +3565,7 @@ export default function App() {
                       <span className="truncate whitespace-nowrap">{activeModel.name}</span>
                       {activeModel.bundled && (
                         <span className="hidden truncate whitespace-nowrap font-normal text-ink-muted xl:inline">
-                          overtrain-v4 · SFT v12
+                          SFT v21
                         </span>
                       )}
                       <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />

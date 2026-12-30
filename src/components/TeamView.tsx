@@ -1066,7 +1066,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   )}
                   <span>{composerModel.name}</span>
                   {composerModel.bundled && (
-                    <span className="font-normal text-ink-muted">overtrain-v4 · SFT v12</span>
+                    <span className="font-normal text-ink-muted">SFT v21</span>
                   )}
                   <ChevronDown className="h-3 w-3 text-ink-subtle" />
                 </button>
