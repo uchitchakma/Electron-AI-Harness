@@ -54,6 +54,17 @@ pub fn builtin_definitions() -> Vec<ToolDefinition> {
             }),
         },
         ToolDefinition {
+            name: "delete_file".to_string(),
+            description: "Delete a single file inside the workspace or allowed user folders (Desktop, Downloads, Documents).".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "File path to delete." }
+                },
+                "required": ["path"]
+            }),
+        },
+        ToolDefinition {
             name: "run_command".to_string(),
             description: "Execute a shell command with the workspace root as working directory.".to_string(),
             parameters: json!({
@@ -123,6 +134,7 @@ impl ToolExecutor {
             "read_file" => self.read_file(&call.arguments).await,
             "write_file" => self.write_file(&call.arguments).await,
             "edit_file" => self.edit_file(&call.arguments).await,
+            "delete_file" => self.delete_file(&call.arguments).await,
             "run_command" => self.run_command(&call.arguments).await,
             "web_search" => self.web_search(&call.arguments).await,
             "fetch_url" => self.fetch_url(&call.arguments).await,
@@ -147,7 +159,13 @@ impl ToolExecutor {
 
     fn resolve_workspace_path(&self, raw: &str) -> Result<PathBuf, String> {
         let trimmed = raw.trim();
-        let candidate = if trimmed.is_empty() || trimmed == "." {
+        let expanded = if let Some(rest) = trimmed.strip_prefix("~/") {
+            if let Ok(home) = std::env::var("HOME") {
+                PathBuf::from(home).join(rest)
+            } else {
+                PathBuf::from(trimmed)
+            }
+        } else if trimmed.is_empty() || trimmed == "." {
             self.workspace_root.clone()
         } else {
             let p = Path::new(trimmed);
@@ -163,18 +181,28 @@ impl ToolExecutor {
             .canonicalize()
             .unwrap_or_else(|_| self.workspace_root.clone());
 
-        let normalized = candidate
-            .canonicalize()
-            .unwrap_or_else(|_| normalize_lexical(&candidate));
+        let normalized = canonicalize_with_nonexistent(&expanded);
 
-        if !normalized.starts_with(&root_canon) {
-            return Err(format!(
-                "path escapes workspace root: {}",
-                candidate.display()
-            ));
+        if normalized.starts_with(&root_canon) {
+            return Ok(normalized);
         }
 
-        Ok(normalized)
+        // Also allow explicit user Desktop / Downloads / Documents paths (aligned with desktop Harness).
+        if let Ok(home) = std::env::var("HOME") {
+            let home_path = PathBuf::from(home);
+            for sub in ["Desktop", "Downloads", "Documents"] {
+                let allowed = home_path.join(sub);
+                let allowed_canon = allowed.canonicalize().unwrap_or(allowed);
+                if normalized.starts_with(&allowed_canon) {
+                    return Ok(normalized);
+                }
+            }
+        }
+
+        Err(format!(
+            "path escapes workspace root: {}",
+            expanded.display()
+        ))
     }
 
     async fn list_dir(&self, args: &Value) -> Result<String, String> {
@@ -230,7 +258,29 @@ impl ToolExecutor {
         tokio::fs::write(&target, content)
             .await
             .map_err(|e| format!("failed to write '{}': {e}", target.display()))?;
-        Ok(format!("Wrote {} bytes to {rel}", content.len()))
+        let check = auto_verify_syntax(&target, content).await;
+        match check {
+            Some(note) => Ok(format!("Wrote {} bytes to {rel}\n{note}", content.len())),
+            None => Ok(format!("Wrote {} bytes to {rel}", content.len())),
+        }
+    }
+
+    async fn delete_file(&self, args: &Value) -> Result<String, String> {
+        let rel = args
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing required argument 'path'".to_string())?;
+        let target = self.resolve_workspace_path(rel)?;
+        let meta = tokio::fs::metadata(&target)
+            .await
+            .map_err(|e| format!("failed to access '{}': {e}", target.display()))?;
+        if meta.is_dir() {
+            return Err(format!("'{}' is a directory; delete_file only removes files", rel));
+        }
+        tokio::fs::remove_file(&target)
+            .await
+            .map_err(|e| format!("failed to delete '{}': {e}", target.display()))?;
+        Ok(format!("Deleted {rel}"))
     }
 
     async fn edit_file(&self, args: &Value) -> Result<String, String> {
@@ -261,10 +311,15 @@ impl ToolExecutor {
         tokio::fs::write(&target_path, &updated)
             .await
             .map_err(|e| format!("failed to write '{}': {e}", target_path.display()))?;
-        if count > 1 {
-            Ok(format!("Replaced first of {count} matches in {rel}"))
+        let check = auto_verify_syntax(&target_path, &updated).await;
+        let base = if count > 1 {
+            format!("Replaced first of {count} matches in {rel}")
         } else {
-            Ok(format!("Edited {rel} (1 replacement)"))
+            format!("Edited {rel} (1 replacement)")
+        };
+        match check {
+            Some(note) => Ok(format!("{base}\n{note}")),
+            None => Ok(base),
         }
     }
 
@@ -410,6 +465,33 @@ fn normalize_lexical(path: &Path) -> PathBuf {
     out
 }
 
+/// Canonicalizes the longest existing ancestor of `path` and re-appends any
+/// not-yet-created trailing segments so symlinks (e.g. macOS `/var` -> `/private/var`)
+/// match `root_canon` even when creating brand-new files.
+fn canonicalize_with_nonexistent(path: &Path) -> PathBuf {
+    let lexical = normalize_lexical(path);
+    if let Ok(canon) = lexical.canonicalize() {
+        return canon;
+    }
+    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
+    let mut cur = lexical.as_path();
+    while let Some(name) = cur.file_name() {
+        suffix.push(name.to_os_string());
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        if let Ok(parent_canon) = parent.canonicalize() {
+            let mut result = parent_canon;
+            for seg in suffix.into_iter().rev() {
+                result.push(seg);
+            }
+            return result;
+        }
+        cur = parent;
+    }
+    lexical
+}
+
 fn strip_html_basic(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut in_tag = false;
@@ -439,4 +521,89 @@ fn strip_html_basic(input: &str) -> String {
         }
     }
     out.trim().to_string()
+}
+
+/// Fast non-blocking syntax check appended after write_file / edit_file so small models
+/// get immediate 1-line error feedback and can self-correct on the next turn.
+async fn auto_verify_syntax(path: &Path, content: &str) -> Option<String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())?;
+
+    if ext == "json" {
+        return match serde_json::from_str::<Value>(content) {
+            Ok(_) => Some("[syntax_check: json OK]".to_string()),
+            Err(e) => Some(format!("[syntax_check: json ERROR: {e}]")),
+        };
+    }
+
+    let path_str = path.to_string_lossy().to_string();
+    let (bin, args): (&str, Vec<&str>) = match ext.as_str() {
+        "py" => ("python3", vec!["-m", "py_compile", &path_str]),
+        "js" | "mjs" | "cjs" => ("node", vec!["--check", &path_str]),
+        "sh" => ("bash", vec!["-n", &path_str]),
+        "php" => ("php", vec!["-l", &path_str]),
+        _ => return None,
+    };
+
+    let output = Command::new(bin).args(&args).output().await.ok()?;
+    if output.status.success() {
+        Some(format!("[syntax_check: {ext} OK]"))
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if !stderr.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        let snippet: String = detail.chars().take(280).collect();
+        Some(format!("[syntax_check: {ext} ERROR: {snippet}]"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn write_verify_and_delete_file() {
+        let tmp = std::env::temp_dir().join(format!("harness_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let exec = ToolExecutor::new(&tmp);
+
+        let write_res = exec
+            .execute(&ToolCall {
+                id: "1".into(),
+                name: "write_file".into(),
+                arguments: json!({"path": "ok.json", "content": "{\"a\":1}"}),
+            })
+            .await;
+        assert!(!write_res.is_error);
+        assert!(write_res.output.contains("[syntax_check: json OK]"));
+
+        let bad_res = exec
+            .execute(&ToolCall {
+                id: "2".into(),
+                name: "write_file".into(),
+                arguments: json!({"path": "bad.json", "content": "{\"a\":"}),
+            })
+            .await;
+        assert!(!bad_res.is_error);
+        assert!(bad_res.output.contains("[syntax_check: json ERROR:"));
+
+        let del_res = exec
+            .execute(&ToolCall {
+                id: "3".into(),
+                name: "delete_file".into(),
+                arguments: json!({"path": "ok.json"}),
+            })
+            .await;
+        assert!(!del_res.is_error);
+        assert!(!tmp.join("ok.json").exists());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

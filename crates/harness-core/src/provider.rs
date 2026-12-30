@@ -36,34 +36,150 @@ pub fn build_provider(profile: &ModelProfile) -> Box<dyn ModelProvider> {
     }
 }
 
+/// Truncates oversized text (e.g. long tool outputs) while preserving head & tail context.
+fn truncate_middle(text: &str, max_chars: usize) -> String {
+    let char_count = text.chars().count();
+    if char_count <= max_chars || max_chars < 64 {
+        return text.to_string();
+    }
+    let head_len = (max_chars * 2) / 3;
+    let tail_len = max_chars.saturating_sub(head_len).saturating_sub(36);
+    let head: String = text.chars().take(head_len).collect();
+    let tail: String = text
+        .chars()
+        .skip(char_count.saturating_sub(tail_len))
+        .collect();
+    let omitted = char_count.saturating_sub(head_len + tail_len);
+    format!("{head}\n...[truncated {omitted} chars]...\n{tail}")
+}
+
+fn format_single_electron_msg(msg: &Message, max_tool_chars: usize) -> String {
+    match msg.role {
+        Role::System => {
+            let text = msg.content.trim();
+            if text.is_empty() {
+                String::new()
+            } else {
+                format!("<|user|>[system] {}<|end|>", truncate_middle(text, 900))
+            }
+        }
+        Role::User => format!("<|user|>{}<|end|>", msg.content.trim()),
+        Role::Assistant => {
+            let mut body = String::new();
+            let text = msg.content.trim();
+            if !text.is_empty() {
+                body.push_str(text);
+            }
+            for tc in &msg.tool_calls {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                let payload = json!({
+                    "name": tc.name,
+                    "args": tc.arguments,
+                });
+                body.push_str(&format!("<tool>{payload}</tool>"));
+            }
+            format!("<|assistant|>{body}<|end|>")
+        }
+        Role::Tool => {
+            let name = msg
+                .tool_result
+                .as_ref()
+                .map(|r| r.name.as_str())
+                .unwrap_or("tool");
+            let content = truncate_middle(msg.content.trim(), max_tool_chars);
+            format!("<|user|>[tool_result name={name}]\n{content}<|end|>")
+        }
+    }
+}
+
 /// Formats chat history using Electron AI's native `<|user|>...<|end|><|assistant|>` template.
+/// Preserves `<tool>{...}</tool>` calls inside assistant turns so multi-step agent loops stay coherent.
 pub fn format_electron_prompt(messages: &[Message]) -> String {
     let mut out = String::new();
     for msg in messages {
-        match msg.role {
-            Role::System => {
-                if !msg.content.trim().is_empty() {
-                    out.push_str(&format!("<|user|>[system] {}<|end|>", msg.content.trim()));
+        out.push_str(&format_single_electron_msg(msg, 1200));
+    }
+    out.push_str("<|assistant|>");
+    out
+}
+
+/// Context-budgeted Electron prompt formatter for long multi-step tasks on 2048-token models.
+/// Keeps any leading system/skill turn + original user goal + as many recent turns as fit
+/// within `max_chars`, summarizing omitted middle turns into a compact 1-line state marker.
+pub fn format_electron_prompt_budgeted(messages: &[Message], max_chars: usize) -> String {
+    let raw = format_electron_prompt(messages);
+    if raw.len() <= max_chars || messages.len() <= 3 {
+        return raw;
+    }
+
+    // Preserve leading system messages (if any) and the first user goal message.
+    let mut head_end = 0usize;
+    for (i, m) in messages.iter().enumerate() {
+        match m.role {
+            Role::System => head_end = i + 1,
+            Role::User => {
+                head_end = i + 1;
+                break;
+            }
+            _ => break,
+        }
+    }
+
+    let head_parts: Vec<String> = messages[..head_end]
+        .iter()
+        .map(|m| format_single_electron_msg(m, 650))
+        .collect();
+    let head_str = head_parts.join("");
+
+    // Greedily pack most recent messages from the tail until budget is filled.
+    let tail_slice = &messages[head_end..];
+    let mut kept_tail: Vec<String> = Vec::new();
+    let reserved = head_str.len() + 220; // summary + <|assistant|>
+    let mut used = reserved;
+    let mut kept_count = 0usize;
+
+    for m in tail_slice.iter().rev() {
+        let rendered = format_single_electron_msg(m, 650);
+        if kept_count > 0 && used + rendered.len() > max_chars {
+            break;
+        }
+        used += rendered.len();
+        kept_tail.push(rendered);
+        kept_count += 1;
+    }
+    kept_tail.reverse();
+
+    let omitted_count = tail_slice.len().saturating_sub(kept_count);
+    let mut out = String::with_capacity(used + 64);
+    out.push_str(&head_str);
+    if omitted_count > 0 {
+        let omitted_slice = &tail_slice[..omitted_count];
+        let mut tool_names: Vec<&str> = Vec::new();
+        for m in omitted_slice {
+            for tc in &m.tool_calls {
+                if !tool_names.contains(&tc.name.as_str()) {
+                    tool_names.push(tc.name.as_str());
                 }
             }
-            Role::User => {
-                out.push_str(&format!("<|user|>{}<|end|>", msg.content.trim()));
-            }
-            Role::Assistant => {
-                out.push_str(&format!("<|assistant|>{}<|end|>", msg.content.trim()));
-            }
-            Role::Tool => {
-                let name = msg
-                    .tool_result
-                    .as_ref()
-                    .map(|r| r.name.as_str())
-                    .unwrap_or("tool");
-                out.push_str(&format!(
-                    "<|user|>[tool_result name={name}]\n{}<|end|>",
-                    msg.content.trim()
-                ));
+            if let Some(tr) = &m.tool_result {
+                if !tool_names.contains(&tr.name.as_str()) {
+                    tool_names.push(tr.name.as_str());
+                }
             }
         }
+        let tools_note = if tool_names.is_empty() {
+            String::new()
+        } else {
+            format!("; tools used: {}", tool_names.join(", "))
+        };
+        out.push_str(&format!(
+            "<|user|>[history_summary] {omitted_count} earlier turns compacted to fit context{tools_note}. Continue from the latest state.<|end|>"
+        ));
+    }
+    for part in kept_tail {
+        out.push_str(&part);
     }
     out.push_str("<|assistant|>");
     out
@@ -198,8 +314,10 @@ impl ModelProvider for LocalGgufProvider {
             return Err(ProviderError::LocalModelMissing(path));
         }
 
-        let prompt = format_electron_prompt(messages);
         let ctx = self.profile.context_length.clamp(512, 2048);
+        // Reserve ~65% of context window for prompt (~4 chars/token) so generation never starves.
+        let prompt_budget_chars = ((ctx as usize) * 5 / 2).clamp(1200, 5200);
+        let prompt = format_electron_prompt_budgeted(messages, prompt_budget_chars);
         let max_new = local_max_new_tokens(ctx).to_string();
         let ctx = ctx.to_string();
         let (bin, is_completion) = find_llama_bin();
@@ -505,5 +623,54 @@ mod tests {
             "Loading model...\n\n> {prompt}\nI am Electron AI.\n\n[ Prompt: 76.3 t/s | Generation: 170.2 t/s ]\n\nExiting...\n"
         );
         assert_eq!(extract_llama_cli_reply(&stdout, prompt), "I am Electron AI.");
+    }
+
+    #[test]
+    fn reserializes_assistant_tool_calls_in_multistep_history() {
+        let mut assistant = Message::new(Role::Assistant, "");
+        assistant.tool_calls = vec![ToolCall {
+            id: "c1".into(),
+            name: "write_file".into(),
+            arguments: json!({"path": "hello.py", "content": "print(1)"}),
+        }];
+        let msgs = vec![
+            Message::new(Role::User, "Create hello.py"),
+            assistant,
+            Message::tool(ToolResult {
+                tool_call_id: "c1".into(),
+                name: "write_file".into(),
+                output: "Wrote 8 bytes to hello.py".into(),
+                is_error: false,
+            }),
+        ];
+        let rendered = format_electron_prompt(&msgs);
+        assert!(rendered.contains("<tool>"));
+        assert!(rendered.contains("\"write_file\""));
+        assert!(rendered.contains("[tool_result name=write_file]"));
+    }
+
+    #[test]
+    fn compacts_long_multistep_history_within_budget() {
+        let mut msgs = vec![Message::new(Role::User, "Build a full site")];
+        for i in 0..12 {
+            let mut a = Message::new(Role::Assistant, format!("Step {i}"));
+            a.tool_calls = vec![ToolCall {
+                id: format!("c{i}"),
+                name: "run_command".into(),
+                arguments: json!({"command": format!("echo step-{i}")}),
+            }];
+            msgs.push(a);
+            msgs.push(Message::tool(ToolResult {
+                tool_call_id: format!("c{i}"),
+                name: "run_command".into(),
+                output: "x".repeat(400),
+                is_error: false,
+            }));
+        }
+        let compact = format_electron_prompt_budgeted(&msgs, 1800);
+        assert!(compact.contains("Build a full site"));
+        assert!(compact.contains("[history_summary]"));
+        assert!(compact.contains("run_command"));
+        assert!(compact.len() <= 2100);
     }
 }
