@@ -362,18 +362,43 @@ impl ModelProvider for OpenAiCompatProvider {
             body["tools"] = Value::Array(formatted_tools);
         }
 
-        let mut req = self.client.post(self.endpoint()?).json(&body);
-        if let Some(key) = self
+        let endpoint = self.endpoint()?;
+        let api_key = self
             .profile
             .api_key
             .as_deref()
             .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+            .filter(|s| !s.is_empty());
+
+        let mut req = self.client.post(&endpoint).json(&body);
+        if let Some(key) = api_key {
             req = req.bearer_auth(key);
         }
 
-        let payload: Value = req.send().await?.error_for_status()?.json().await?;
+        let mut resp = req.send().await?;
+        // Some models (e.g. Ollama smollm2:360m, smaller local/free models) return 400
+        // "does not support tools". Retry automatically as plain chat without tools.
+        if resp.status() == reqwest::StatusCode::BAD_REQUEST && body.get("tools").is_some() {
+            let err_text = resp.text().await.unwrap_or_default();
+            let lower = err_text.to_lowercase();
+            if lower.contains("tool") {
+                if let Some(obj) = body.as_object_mut() {
+                    obj.remove("tools");
+                    obj.remove("tool_choice");
+                }
+                let mut retry_req = self.client.post(&endpoint).json(&body);
+                if let Some(key) = api_key {
+                    retry_req = retry_req.bearer_auth(key);
+                }
+                resp = retry_req.send().await?;
+            } else {
+                return Err(ProviderError::InvalidResponse(format!(
+                    "HTTP 400 Bad Request: {err_text}"
+                )));
+            }
+        }
+
+        let payload: Value = resp.error_for_status()?.json().await?;
         let message = payload
             .pointer("/choices/0/message")
             .ok_or_else(|| ProviderError::InvalidResponse("missing choices[0].message".into()))?;
