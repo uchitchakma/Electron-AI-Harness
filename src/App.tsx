@@ -179,7 +179,7 @@ export default function App() {
           /electron[-_\s]?300m|electron[-_\s]?ai[-_\s]?v\d+/i.test(
             `${m.id} ${m.name} ${m.model_path || ""}`
           ) ||
-          /\bsft\s*v([1-9]|1\d|20)\b/i.test(`${m.name} ${m.subtitle || ""}`));
+          /\bsft\s*v([1-9]|1\d|2[0-2])\b/i.test(`${m.name} ${m.subtitle || ""}`));
       return !isOldElectronGguf;
     });
     const merged = saved.some((m) => m.id === BUNDLED_MODEL.id)
@@ -3565,7 +3565,7 @@ export default function App() {
                       <span className="truncate whitespace-nowrap">{activeModel.name}</span>
                       {activeModel.bundled && (
                         <span className="hidden truncate whitespace-nowrap font-normal text-ink-muted xl:inline">
-                          SFT v21
+                          SFT v23
                         </span>
                       )}
                       <ChevronDown className="h-3 w-3 shrink-0 text-ink-subtle" />

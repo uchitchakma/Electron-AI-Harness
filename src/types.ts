@@ -446,7 +446,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export const BUNDLED_MODEL: ModelProfile = {
   id: "electron-ai-300m",
   name: "Electron-300M",
-  subtitle: "304M · SFT v21 · Q8_0 (309 MB)",
+  subtitle: "304M · SFT v23 · 5.36B base · Q8_0 (310 MB)",
   kind: "local_gguf",
   model_path: "models/electron-ai-300m.gguf",
   model_id: "electron-ai-300m",
